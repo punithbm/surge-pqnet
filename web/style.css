@@ -77,4 +77,8 @@ pre { background: var(--code); padding: 12px 14px; border-radius: var(--radius-s
 .op-shr { color: var(--orange-700); font-weight: 600 } .op-sch { color: #1d4ed8; font-weight: 600 } .op-k { color: var(--ink) } .op-d { color: var(--muted) }
 .bar { height: 8px; border-radius: 4px; background: var(--code); overflow: hidden; min-width: 60px }
 .bar > i { display: block; height: 100%; background: var(--orange) }
+.bar + .bar { margin-top: 4px }
+.bar.pale > i, .key.pale { background: #fdc9a0 }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--orange); vertical-align: -1px; margin-right: 4px }
+table.ref td { vertical-align: middle }
 .foot { text-align: center; color: var(--muted); font-size: 13px; padding: 10px 0 30px }

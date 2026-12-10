@@ -96,19 +96,27 @@ function faucetCard() {
     <p id="fres" class="mono" style="margin:10px 0 0"></p></section>`;
 }
 function demoCard(d) {
-  const names = Object.fromEntries(VAULT_LEAVES);
-  let h = `<section class="card"><h2>Reference run</h2><p class="muted">One vault per leaf, spent on this chain. Stateful SHRINCS signatures
-    are 548 bytes and up; stateless ones are 5,777 bytes and need no counter.</p>`;
-  for (const run of d.runs) {
-    const spends = run.spends.filter(s => !s.label.startsWith("fund")), max = Math.max(...spends.map(s => s.vsize));
-    h += `<h3 style="font-size:14px;margin:18px 0 6px">${run.stateful ? "Stateful" : "Stateless"} signatures</h3>
-      <table><tr><th>Leaf</th><th>Tx</th><th class="r">vbytes</th><th style="width:30%"></th><th class="r">Fee</th></tr>` +
-      spends.map(s => `<tr><td>${esc(names[s.label] || s.label)}</td><td class="mono"><a href="#/tx/${s.txid}">${short(s.txid)}</a></td>
-        <td class="r">${s.vsize.toLocaleString()}</td><td><div class="bar"><i style="width:${Math.max(2, 100 * s.vsize / max)}%"></i></div></td>
-        <td class="r">${s.fee_sat.toLocaleString()} sat</td></tr>`).join("") + `</table>
-      <div class="row" style="margin-top:10px">` + run.negative.map(n =>
-        `<span class="pill ${n.allowed ? "bad" : "ok"}" title="${esc(n.reason)}">${n.allowed ? "Accepted" : "Rejected"}: ${esc(n.case)}</span>`).join("") + `</div>`;
-  }
+  // One row per leaf, both signature modes on one scale, so the sizes compare honestly.
+  const by = {};
+  for (const run of d.runs) for (const s of run.spends) if (!s.label.startsWith("fund")) (by[s.label] ||= {})[run.stateful ? "sf" : "sl"] = s;
+  const all = Object.values(by).flatMap(m => [m.sl, m.sf]).filter(Boolean), max = Math.max(...all.map(s => s.vsize));
+  const cell = s => s ? `<a class="mono" href="#/tx/${s.txid}" title="${s.txid}">${s.vsize.toLocaleString()} vB</a><div class="muted" style="font-size:12px">${s.fee_sat.toLocaleString()} sat fee</div>` : "–";
+  const bar = (s, cls) => s ? `<div class="bar ${cls}"><i style="width:${Math.max(1.5, 100 * s.vsize / max)}%"></i></div>` : "";
+  let h = `<section class="card"><h2>Reference run</h2><p class="muted">One vault per leaf, each spent on this chain twice: once with stateless
+    SHRINCS signatures (5,777 bytes, no counter to keep) and once with stateful ones (548 bytes and up). Click a size to open the transaction.</p>
+    <table class="ref"><tr><th>Leaf</th><th class="r">Stateless</th><th class="r">Stateful</th><th style="width:38%">Size, same scale</th><th class="r">Stateful saves</th></tr>` +
+    VAULT_LEAVES.filter(([k]) => by[k]).map(([k, label]) => {
+      const { sl, sf } = by[k], save = sl && sf && sl.vsize > sf.vsize ? Math.round(100 * (1 - sf.vsize / sl.vsize)) + "%" : "same";
+      return `<tr><td>${esc(label)}</td><td class="r">${cell(sl)}</td><td class="r">${cell(sf)}</td>
+        <td>${bar(sl, "pale")}${bar(sf, "")}</td><td class="r">${save}</td></tr>`;
+    }).join("") + `</table>
+    <div class="row muted" style="margin-top:8px;font-size:12px;gap:14px"><span><span class="key pale"></span> stateless</span><span><span class="key"></span> stateful</span>
+      <span>Liquidate is the TSN's one Schnorr signature, so it is 145 vB either way.</span></div>`;
+  const neg = {};
+  for (const run of d.runs) for (const n of run.negative) (neg[n.case] ||= []).push(n);
+  h += `<h3 style="font-size:14px;margin:18px 0 6px">Spends the chain refused, in both modes</h3><div class="row">` +
+    Object.entries(neg).map(([c, ns]) => { const bad = ns.some(n => n.allowed);
+      return `<span class="pill ${bad ? "bad" : "ok"}" title="${esc(ns.map(n => n.reason).join(" / "))}">${bad ? "Accepted" : "Rejected"}: ${esc(c)}</span>`; }).join("") + `</div>`;
   return h + `</section>`;
 }
 async function block(id) {
