@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>surge-pqnet vault playground</title>
+<style>
+  :root { --bg:#fff; --fg:#1a1a1a; --mut:#6b6b6b; --line:#e4e4e4; --acc:#c2410c; --ok:#15803d; --bad:#b91c1c; --code:#f6f6f4; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141414; --fg:#ececec; --mut:#9a9a9a; --line:#2c2c2c; --acc:#fb923c; --ok:#4ade80; --bad:#f87171; --code:#1d1d1d; } }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,sans-serif }
+  header { border-bottom:1px solid var(--line); padding:14px 20px; display:flex; gap:16px; align-items:center }
+  header a { color:var(--fg); text-decoration:none } header b { font-weight:600 }
+  main { max-width:960px; margin:0 auto; padding:20px }
+  h1 { font-size:22px; margin:0 0 6px } h2 { font-size:16px; margin:0 0 10px }
+  .mut { color:var(--mut) } a { color:var(--acc) }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; word-break:break-all }
+  .step { border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin:16px 0 }
+  .step.off { opacity:.45; pointer-events:none }
+  .num { display:inline-block; width:24px; height:24px; border-radius:12px; background:var(--code); text-align:center; line-height:24px; font-size:13px; margin-right:8px }
+  button { padding:8px 14px; border-radius:7px; border:1px solid var(--line); background:var(--code); color:var(--fg); cursor:pointer; font:inherit; font-size:14px }
+  button.primary { background:var(--acc); color:#fff; border-color:var(--acc) }
+  button:disabled { opacity:.5; cursor:default }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:10px }
+  .card { border:1px solid var(--line); border-radius:8px; padding:12px }
+  .card h3 { margin:0 0 4px; font-size:14px }
+  table { width:100%; border-collapse:collapse } td, th { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line) }
+  th { font-weight:500; color:var(--mut); font-size:13px } td.r, th.r { text-align:right; font-variant-numeric:tabular-nums }
+  .ok { color:var(--ok) } .bad { color:var(--bad) }
+  .status { margin-top:10px; min-height:20px }
+  label { font-size:14px }
+</style>
+</head>
+<body>
+<header><a href="/"><b>surge-pqnet</b></a><span class="mut">Vault playground</span><a href="/" style="margin-left:auto;color:var(--acc)">Explorer</a></header>
+<main>
+  <h1>A Surge loan vault, post-quantum</h1>
+  <p class="mut">Each vault is one P2MR output with the next vault version's leaves. Open one, end it the way a loan ends
+  (repaid, liquidated, or the user exits after the timelock), and try to cheat it. Every step is a real transaction on the
+  surge-pqnet chain, checked by the node. Keys are made fresh for each vault and held by this server for the demo.</p>
+
+  <div class="step" id="s1">
+    <h2><span class="num">1</span>Open a vault</h2>
+    <p class="mut">Makes 11 SHRINCS keys (3 user, 4 repay parties, 4 liquidation parties) and 2 Schnorr keys standing in for the
+    TSN's cb-mpc keys, builds the five-leaf tree, and sends 1 tBTC from the faucet into it. About 15 seconds.</p>
+    <button class="primary" id="open" onclick="openVault()">Open a vault</button>
+    <div class="status" id="st1"></div>
+  </div>
+
+  <div class="step off" id="s2">
+    <h2><span class="num">2</span>Try to cheat it</h2>
+    <p class="mut">Each attempt is signed for real and handed to the node with <code>testmempoolaccept</code>. Nothing is broadcast.</p>
+    <div class="grid">
+      <div class="card"><h3>Repay with one user key</h3><p class="mut">Needs 2 of 3.</p><button onclick="cheat('repay_one_user')">Try</button></div>
+      <div class="card"><h3>Liquidate with two parties</h3><p class="mut">Needs 3 of 4.</p><button onclick="cheat('liq_two_parties')">Try</button></div>
+      <div class="card"><h3>Exit before the timelock</h3><p class="mut">Needs 10 blocks.</p><button onclick="cheat('exit_early')">Try</button></div>
+    </div>
+    <div class="status" id="st2"></div>
+  </div>
+
+  <div class="step off" id="s3">
+    <h2><span class="num">3</span>End the loan</h2>
+    <p class="mut">Pick one. A vault closes once, like a loan. <label><input type="checkbox" id="stateless"> Use stateless SHRINCS
+    signatures (5,777 B each, about 6 s to sign) instead of stateful ones (548 B and up)</label></p>
+    <div class="grid" id="leaves"></div>
+    <div class="status" id="st3"></div>
+  </div>
+</main>
+<script>
+let V = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const txl = t => `<a class="mono" href="/#/tx/${t}">${t.slice(0, 12)}…${t.slice(-6)}</a>`;
+const NAMES = {repay_mpc:"Repay (TSN signs with cb-mpc)", repay_pq:"Repay (TSN signs post-quantum)", liq_mpc:"Liquidate (cb-mpc)",
+  liq_pq:"Liquidate (post-quantum quorum)", exit:"User exit after the timelock"};
+async function post(path, body) {
+  const r = await fetch(path, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body || {})});
+  const d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); return d;
+}
+async function wait(job, out, label) {
+  const t0 = Date.now();
+  for (;;) {
+    const j = await (await fetch("/pg/job/" + job.id)).json();
+    if (j.state === "done") return j.result;
+    if (j.state === "error") throw new Error(j.error);
+    out.innerHTML = `<span class="mut">${label}… ${Math.round((Date.now() - t0) / 1000)} s${j.state === "queued" ? " (waiting in queue)" : ""}</span>`;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+async function refresh() { V = await (await fetch("/pg/vault/" + V.id)).json(); render(); }
+function render() {
+  $("st1").innerHTML = `Vault <a class="mono" href="/#/address/${V.address}">${V.address}</a><br>
+    Funded with ${(V.funding.value / 1e8).toFixed(2)} tBTC in ${txl(V.funding.txid)} · ${V.confirmations} confirmation(s) · keys made in ${V.keygen_seconds} s
+    <table style="margin-top:8px"><tr><th>Leaf</th><th>Who signs</th><th class="r">Script B</th></tr>` +
+    V.leaves.map(l => `<tr><td>${esc(l.name)}</td><td>${esc(l.who)}</td><td class="r">${l.script_bytes}</td></tr>`).join("") + `</table>`;
+  $("s2").classList.toggle("off", !!V.spend); $("s3").classList.toggle("off", !!V.spend);
+  if (V.cheats.length) $("st2").innerHTML = `<table><tr><th>Attempt</th><th>Node's answer</th></tr>` + V.cheats.map(c =>
+    `<tr><td>${esc(c.what)}</td><td class="${c.allowed ? "bad" : "ok"}">${c.allowed ? "allowed" : "rejected: " + esc(c.reason)}</td></tr>`).join("") + `</table>`;
+  $("leaves").innerHTML = V.leaves.map(l => {
+    const wait = l.name === "exit" && V.confirmations < V.csv_blocks;
+    return `<div class="card"><h3>${NAMES[l.name]}</h3><p class="mut">${esc(l.who)}</p>
+      <button ${V.spend || wait ? "disabled" : ""} onclick="spend('${l.name}')">${wait ? `Opens in ${V.csv_blocks - V.confirmations} blocks` : "Spend this way"}</button></div>`;
+  }).join("");
+  if (V.spend) {
+    const s = V.spend;
+    $("st3").innerHTML = `<p class="ok">Closed by <b>${esc(NAMES[s.leaf])}</b> in ${txl(s.txid)}</p>
+      <table><tr><th>Size</th><td class="r">${s.vsize.toLocaleString()} vB</td></tr><tr><th>Witness</th><td class="r">${s.witness_bytes.toLocaleString()} B</td></tr>
+      <tr><th>Signatures</th><td class="r">${s.signatures.map(n => n ? n.toLocaleString() + " B" : "empty").join(" · ")}</td></tr>
+      <tr><th>Fee at 2 sat/vB</th><td class="r">${s.fee_sat.toLocaleString()} sat</td></tr><tr><th>Signing time</th><td class="r">${s.sign_seconds} s</td></tr></table>
+      <p><button class="primary" onclick="location.reload()">Open another vault</button></p>`;
+  }
+}
+async function openVault() {
+  $("open").disabled = true;
+  try { const r = await wait(await post("/pg/vault"), $("st1"), "Making keys and funding the vault"); V = r;
+    history.replaceState(null, "", "#" + V.id); render(); poll(); }
+  catch (e) { $("st1").innerHTML = `<span class="bad">${esc(e.message)}</span>`; $("open").disabled = false; }
+}
+async function cheat(c) {
+  try { await wait(await post(`/pg/vault/${V.id}/cheat`, {case: c}), $("st2"), "Signing and asking the node"); await refresh(); }
+  catch (e) { $("st2").innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+}
+async function spend(leaf) {
+  document.querySelectorAll("#leaves button").forEach(b => b.disabled = true);
+  try { await wait(await post(`/pg/vault/${V.id}/spend`, {leaf, stateless: $("stateless").checked}), $("st3"), "Signing and broadcasting"); await refresh(); }
+  catch (e) { $("st3").innerHTML = `<span class="bad">${esc(e.message)}</span>`; render(); }
+}
+function poll() { setInterval(() => { if (V && !V.spend) refresh(); }, 15000); }
+(async () => { const id = location.hash.slice(1); if (/^[0-9a-f]{16}$/.test(id)) {
+  try { V = await (await fetch("/pg/vault/" + id)).json(); if (V.id) { $("open").disabled = true; render(); poll(); } } catch (_) {} } })();
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+[Unit]
+Description=surge-pqnet vault playground
+After=pqnet-faucet.service
+[Service]
+User=pqnet
+WorkingDirectory=/home/pqnet/surge-pqnet
+Environment=PG_DIR=/home/pqnet/playground ESPLORA=http://127.0.0.1:3000 FAUCET=http://127.0.0.1:8090 RB_CLI=/home/pqnet/rbitcoin/target/release/rbitcoin-cli RB_DATADIR=/home/pqnet/pqnet-pub PORT=8091
+ExecStart=/usr/bin/python3 -I pq/playground.py
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/home/pqnet/playground -/home/pqnet/pqnet-pub/rpc.sock
+[Install]
+WantedBy=multi-user.target

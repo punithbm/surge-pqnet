@@ -1,0 +1,215 @@
+"""surge-pqnet vault playground: open a V2-shaped P2MR vault and end it like a loan.
+
+  POST /pg/vault                      open a vault (fresh keys, 1 tBTC from the faucet)  -> job
+  GET  /pg/vault/<id>                 vault state
+  POST /pg/vault/<id>/spend {leaf, stateless}   leaf: repay_mpc repay_pq liq_mpc liq_pq exit -> job
+  POST /pg/vault/<id>/cheat {case}    case: repay_one_user liq_two_parties exit_early -> job (never broadcast)
+  GET  /pg/job/<id>
+
+Listens on 127.0.0.1; Caddy forwards /pg/*. The Schnorr keys stand in for the
+cb-mpc quorum keys: both sign the same BIP342 message, so the chain sees the same thing.
+Env: PG_DIR, ESPLORA, FAUCET (http://127.0.0.1:8090), RB_CLI, RB_DATADIR, PORT (8091).
+"""
+import importlib.util, json, os, queue, re, secrets, subprocess, sys, threading, time, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+sys.path.insert(0, os.path.dirname(__file__))
+from btc import *
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+_spec = importlib.util.spec_from_file_location("shrincs", os.path.join(HERE, "..", "vendor", "shrincs", "shrincs.py"))
+shr = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(shr)
+
+DIR = os.environ.get("PG_DIR", "/home/pqnet/playground"); os.makedirs(DIR, exist_ok=True)
+es = Esplora(os.environ.get("ESPLORA", "http://127.0.0.1:3000"))
+FAUCET = os.environ.get("FAUCET", "http://127.0.0.1:8090")
+CLI = [os.environ.get("RB_CLI", "rbitcoin-cli"), "--datadir", os.environ.get("RB_DATADIR", ""), "--network", "signet"]
+CTX, DEPTH, CSV_BLOCKS, FEERATE = b"bitcoin/tapscript", 8, 10, 2
+USERS, RP, LP = ["u0", "u1", "u2"], ["r0", "r1", "r2", "r3"], ["l0", "l1", "l2", "l3"]
+OP_NUMEQUALVERIFY = 0x9d
+LIMITS = {"ip": (10, 3600), "all": (60, 3600)}
+seen = {}; jobs = {}; work = queue.Queue(); vlock = threading.Lock()
+
+# ---------- vault files ----------
+def vpath(vid): return os.path.join(DIR, vid + ".json")
+def vsave(v):
+    tmp = vpath(v["id"]) + ".tmp"
+    with open(tmp, "w") as f: json.dump(v, f); f.flush(); os.fsync(f.fileno())
+    os.replace(tmp, vpath(v["id"]))
+def vload(vid):
+    if not re.fullmatch(r"[0-9a-f]{16}", vid) or not os.path.exists(vpath(vid)): raise KeyError("no such vault")
+    return json.load(open(vpath(vid)))
+
+# ---------- scripts (same shape as pq/demo.py) ----------
+def spk_of(v, n): return bytes.fromhex(v["keys"][n]["pk"])
+def k_of_n(v, names, k, verify):
+    s = push(shrincs_key(spk_of(v, names[0]))) + bytes([OP_CHECKSHRINCS])
+    for n in names[1:]: s += push(shrincs_key(spk_of(v, n))) + bytes([OP_CHECKSHRINCSADD])
+    return s + push_int(k) + bytes([OP_NUMEQUALVERIFY if verify else OP_NUMEQUAL])
+def leaves(v):
+    u = k_of_n(v, USERS, 2, True)
+    return {"repay_mpc": u + push(xonly(v["tsn_repay"])) + bytes([OP_CHECKSIG]),
+            "repay_pq": u + k_of_n(v, RP, 3, False),
+            "liq_mpc": push(xonly(v["tsn_liq"])) + bytes([OP_CHECKSIG]),
+            "liq_pq": k_of_n(v, LP, 3, False),
+            "exit": push_int(CSV_BLOCKS) + bytes([OP_CSV, OP_DROP]) + k_of_n(v, USERS, 2, False)}
+ORDER = ["repay_mpc", "repay_pq", "liq_mpc", "liq_pq", "exit"]
+WHO = {"repay_mpc": "2 of 3 user keys + TSN key (cb-mpc today)", "repay_pq": "2 of 3 user keys + 3 of 4 signer parties",
+       "liq_mpc": "TSN key alone (cb-mpc today)", "liq_pq": "3 of 4 signer parties", "exit": f"2 of 3 user keys after {CSV_BLOCKS} blocks"}
+def vtree(v):
+    L = leaves(v); root, paths = build_tree([L[n] for n in ORDER])
+    return L, root, {n: paths[i] for i, n in enumerate(ORDER)}, p2mr_spk(root)
+
+# ---------- signing ----------
+def sig_len(v, n, stateless):
+    c = v["keys"][n]["ctr"]
+    return shr.SHRINCS_SL_SIGNATURE_SIZE if stateless or c >= DEPTH else 548 + 16 * c + 4
+def sh_sign(v, n, msg, stateless):
+    k = v["keys"][n]
+    if stateless: return shr.shrincs_sign(msg, CTX, bytes.fromhex(k["sk"]), None, None)
+    c = k["ctr"]; k["ctr"] = c + 1; vsave(v)                  # counter saved before signing
+    return shr.shrincs_sign(msg, CTX, bytes.fromhex(k["sk"]), c, None)
+
+def multi(sign, names, signers): return [sign(n) if n in signers else b"" for n in reversed(names)]
+def witness_items(leaf, s, e, override=None):
+    users = override or {"u0", "u2"}
+    return {"repay_mpc": lambda: [e("tsn_repay")] + multi(s, USERS, users),
+            "repay_pq": lambda: multi(s, RP, {"r0", "r1", "r2"}) + multi(s, USERS, users),
+            "liq_mpc": lambda: [e("tsn_liq")],
+            "liq_pq": lambda: multi(s, LP, override or {"l0", "l1", "l3"}),
+            "exit": lambda: multi(s, USERS, override or {"u1", "u2"})}[leaf]()
+
+def build(v, leaf, dest_spk, stateless, override=None):
+    L, root, paths, vspk = vtree(v)
+    f = v["funding"]
+    tx = Tx(vin=[TxIn(bytes.fromhex(f["txid"])[::-1], f["vout"], CSV_BLOCKS if leaf == "exit" else 0xfffffffd)],
+            vout=[TxOut(f["value"] - 1000, dest_spk)])
+    lh = leaf_hash(L[leaf]); spent = [(f["value"], vspk)]
+    def sign(fake):
+        h0, h3 = sighash_tapscript(tx, 0, spent, lh, 0x00), sighash_tapscript(tx, 0, spent, lh, 0x03)
+        if fake: s, e = (lambda n: b"\x00" * sig_len(v, n, stateless)), (lambda n: b"\x00" * 64)
+        else: s, e = (lambda n: sh_sign(v, n, h3, stateless)), (lambda n: schnorr_sign(h0, v[n]))
+        tx.vin[0].witness = witness_items(leaf, s, e, override) + [L[leaf], control_block(paths[leaf])]
+    sign(True); fee = tx.vsize() * FEERATE + 2; tx.vout[0].value = f["value"] - fee
+    t = time.time(); sign(False); took = time.time() - t
+    items = tx.vin[0].witness[:-2]
+    return tx, {"vsize": tx.vsize(), "weight": len(tx.ser(False)) * 3 + len(tx.ser()), "fee_sat": fee,
+                "witness_bytes": sum(len(x) for x in tx.vin[0].witness), "sign_seconds": round(took, 1),
+                "signatures": [len(x) for x in items], "leaf_script_bytes": len(L[leaf])}
+
+def faucet_address():
+    return json.load(urllib.request.urlopen(FAUCET, timeout=10))["faucet_address"]
+
+# ---------- jobs ----------
+def job_open(ip):
+    v = {"id": secrets.token_hex(8), "created": int(time.time()), "keys": {}, "spend": None, "cheats": [],
+         "tsn_repay": secrets.randbelow(N - 1) + 1, "tsn_liq": secrets.randbelow(N - 1) + 1}
+    t = time.time()
+    for n in USERS + RP + LP:
+        sk, pk = shr.shrincs_keygen(secrets.token_bytes(48), bytes([shr.FXMSS_SHAPE_UNBALANCED, DEPTH]))
+        v["keys"][n] = {"sk": sk.hex(), "pk": pk.hex(), "ctr": 0}
+    v["keygen_seconds"] = round(time.time() - t, 1)
+    L, root, paths, vspk = vtree(v); v["address"] = p2mr_address(root)
+    req = urllib.request.Request(FAUCET, json.dumps({"address": v["address"]}).encode(),
+                                 {"Content-Type": "application/json", "X-Forwarded-For": ip})
+    try:
+        r = json.load(urllib.request.urlopen(req, timeout=60))
+    except urllib.error.HTTPError as e:
+        raise RuntimeError("faucet: " + json.loads(e.read().decode()).get("error", "error"))
+    v["funding"] = {"txid": r["txid"], "vout": 0, "value": round(r["amount_tbtc"] * 1e8)}
+    vsave(v); return public(v)
+
+def job_spend(vid, leaf, stateless):
+    with vlock:
+        v = vload(vid)
+        if v["spend"]: raise RuntimeError("this vault is already closed")
+        if leaf == "exit":
+            age = confirmations(v["funding"]["txid"])
+            if age < CSV_BLOCKS: raise RuntimeError(f"exit opens after {CSV_BLOCKS} blocks; {CSV_BLOCKS - age} to go (about {(CSV_BLOCKS - age) * 30} s)")
+        tx, info = build(v, leaf, addr_to_spk(faucet_address()), stateless)
+        info["txid"] = es.broadcast(tx.ser().hex()); info["leaf"] = leaf; info["stateless"] = stateless
+        v = vload(vid); v["spend"] = info; vsave(v)
+        return info
+
+CHEATS = {"repay_one_user": ("repay_mpc", {"u0"}, "repay signed by only 1 of the 3 user keys"),
+          "liq_two_parties": ("liq_pq", {"l0", "l1"}, "liquidation signed by only 2 of the 4 signer parties"),
+          "exit_early": ("exit", None, f"exit before the {CSV_BLOCKS}-block timelock")}
+def job_cheat(vid, case):
+    with vlock:
+        v = vload(vid)
+        if v["spend"]: raise RuntimeError("this vault is already closed")
+        leaf, override, label = CHEATS[case]
+        tx, info = build(v, leaf, addr_to_spk(faucet_address()), False, override)
+        r = subprocess.run(CLI + ["testmempoolaccept", json.dumps([tx.ser().hex()])], capture_output=True, text=True, timeout=60)
+        res = json.loads(r.stdout)[0] if r.returncode == 0 else {"allowed": False, "reject-reason": r.stderr.strip()[:200]}
+        if case == "exit_early" and confirmations(v["funding"]["txid"]) >= CSV_BLOCKS:
+            label += " (timelock has already passed for this vault, so this one is allowed)"
+        out = {"case": case, "what": label, "allowed": res.get("allowed", False), "reason": res.get("reject-reason", ""), "vsize": info["vsize"]}
+        v = vload(vid); v["cheats"].append(out); vsave(v)
+        return out
+
+def confirmations(txid):
+    st = es.get(f"/tx/{txid}")["status"]
+    if not st.get("confirmed"): return 0
+    return int(es.get("/blocks/tip/height", raw=True)) - st["block_height"] + 1
+
+def public(v):
+    L, root, paths, vspk = vtree(v)
+    return {"id": v["id"], "address": v["address"], "funding": v["funding"], "keygen_seconds": v.get("keygen_seconds"),
+            "leaves": [{"name": n, "who": WHO[n], "script_bytes": len(L[n]), "script": L[n].hex()} for n in ORDER],
+            "confirmations": confirmations(v["funding"]["txid"]), "csv_blocks": CSV_BLOCKS,
+            "spend": v["spend"], "cheats": v["cheats"]}
+
+def worker():
+    while True:
+        jid, fn, args = work.get()
+        jobs[jid]["state"] = "running"
+        try: jobs[jid].update(state="done", result=fn(*args))
+        except Exception as e: jobs[jid].update(state="error", error=str(e)[:300])
+threading.Thread(target=worker, daemon=True).start()
+def submit(fn, *args):
+    jid = secrets.token_hex(8); jobs[jid] = {"id": jid, "state": "queued", "queued_ahead": work.qsize()}
+    work.put((jid, fn, args)); return jobs[jid]
+
+# ---------- HTTP ----------
+class H(BaseHTTPRequestHandler):
+    def reply(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b)))
+        self.end_headers(); self.wfile.write(b)
+    def body(self):
+        n = int(self.headers.get("Content-Length", "0"))
+        if n > 512: raise ValueError("too large")
+        return json.loads(self.rfile.read(n) or b"{}")
+    def do_GET(self):
+        p = self.path.split("?")[0].rstrip("/").split("/")
+        try:
+            if len(p) == 4 and p[2] == "job": return self.reply(200, jobs[p[3]])
+            if len(p) == 4 and p[2] == "vault": return self.reply(200, public(vload(p[3])))
+        except KeyError: return self.reply(404, {"error": "not found"})
+        except Exception as e: return self.reply(502, {"error": str(e)[:200]})
+        self.reply(404, {"error": "not found"})
+    def do_POST(self):
+        p = self.path.split("?")[0].rstrip("/").split("/")
+        try: b = self.body()
+        except Exception: return self.reply(400, {"error": "bad request"})
+        ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[-1].strip()
+        if p == ["", "pg", "vault"]:
+            now = time.time()
+            for kind, key in (("ip", ip), ("all", "")):
+                n, win = LIMITS[kind]; hits = [t for t in seen.get((kind, key), []) if now - t < win]; seen[(kind, key)] = hits
+                if len(hits) >= n: return self.reply(429, {"error": "too many vaults opened, try again later"})
+            for kind, key in (("ip", ip), ("all", "")): seen[(kind, key)].append(now)
+            return self.reply(202, submit(job_open, ip))
+        if len(p) == 5 and p[2] == "vault" and p[4] in ("spend", "cheat"):
+            try: vload(p[3])
+            except KeyError: return self.reply(404, {"error": "no such vault"})
+            if p[4] == "spend":
+                if b.get("leaf") not in ORDER: return self.reply(400, {"error": "leaf must be one of " + ", ".join(ORDER)})
+                return self.reply(202, submit(job_spend, p[3], b["leaf"], bool(b.get("stateless"))))
+            if b.get("case") not in CHEATS: return self.reply(400, {"error": "case must be one of " + ", ".join(CHEATS)})
+            return self.reply(202, submit(job_cheat, p[3], b["case"]))
+        self.reply(404, {"error": "not found"})
+    def log_message(self, *a): pass
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", "8091"))), H).serve_forever()

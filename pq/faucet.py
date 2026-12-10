@@ -15,7 +15,7 @@ es = Esplora(os.environ.get("ESPLORA", "http://127.0.0.1:3000"))
 AMOUNT = int(os.environ.get("FAUCET_SAT", "100000000"))
 LEAF = push(xonly(K["faucet"])) + bytes([OP_CHECKSIG])
 ROOT, PATHS = build_tree([LEAF]); SPK = p2mr_spk(ROOT); ADDR = p2mr_address(ROOT)
-LIMITS = {"address": (1, 3600), "ip": (3, 3600), "all": (120, 3600)}   # (count, seconds)
+LIMITS = {"address": (1, 3600), "ip": (10, 3600), "all": (120, 3600)}   # (count, seconds)
 seen = {}; inflight = set(); coinbase_cache = {}; lock = threading.Lock()
 
 def allowed(kind, key, now):
@@ -57,7 +57,7 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b)))
         self.end_headers(); self.wfile.write(b)
     def do_GET(self):
-        self.reply(200, {"faucet_address": ADDR, "amount_tbtc": AMOUNT / 1e8, "limits": "1 per address and 3 per IP per hour"})
+        self.reply(200, {"faucet_address": ADDR, "amount_tbtc": AMOUNT / 1e8, "limits": "1 per address and 10 per IP per hour"})
     def do_POST(self):
         try:
             n = int(self.headers.get("Content-Length", "0"))
