@@ -200,4 +200,7 @@ def main():
      "lock": cmd_lock, "locks": cmd_locks, "unlock": cmd_unlock}[a.cmd](a)
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (RuntimeError, urllib.error.URLError) as e:
+        sys.exit(f"error: {e}")
