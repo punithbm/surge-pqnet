@@ -1,0 +1,19 @@
+[Unit]
+Description=surge-pqnet faucet
+After=pqnet-node.service
+[Service]
+User=pqnet
+WorkingDirectory=/home/pqnet/surge-pqnet
+Environment=FAUCET_KEYS=/home/pqnet/work-pub/keys.json ESPLORA=http://127.0.0.1:3000 FAUCET_SAT=100000000 PORT=8090
+ExecStart=/usr/bin/python3 -I pq/faucet.py
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+[Install]
+WantedBy=multi-user.target

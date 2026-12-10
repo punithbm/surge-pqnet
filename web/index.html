@@ -90,7 +90,13 @@ async function home() {
   Node: <a href="https://github.com/punithbm/rbitcoin/tree/surge/pqnet-signet">punithbm/rbitcoin surge/pqnet-signet</a>.
   Demo: <a href="https://github.com/punithbm/surge-pqnet">punithbm/surge-pqnet</a>.</p>
   <div class="note">Tip height <b>${esc(height)}</b> · 30 s blocks · every block signed by one key (BIP325 challenge in the repo README).</div>`;
-  if (demo) h += demoTable(demo);
+  h += `<h2>Faucet</h2><p class="mut">1 tBTC per request, once per address per hour. For a wallet, see
+  <a href="https://github.com/punithbm/surge-pqnet#wallet">the CLI wallet</a>.</p>
+  <form onsubmit="faucet(event)" style="display:flex;gap:8px;flex-wrap:wrap"><input id="fa" placeholder="tb1z… or any tb1 address"
+   style="flex:1;min-width:260px;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:13px ui-monospace,monospace">
+   <button style="padding:7px 14px;border-radius:6px;border:1px solid var(--line);background:var(--code);color:var(--fg);cursor:pointer">Send me coins</button></form>
+  <p id="fres" class="mono"></p>`;
+  if (demo && demo.runs.length) h += demoTable(demo);
   h += `<h2>Latest blocks</h2><table><tr><th>Height</th><th>Hash</th><th>Time</th><th class="num">Txs</th><th class="num">Weight</th></tr>` +
     blocks.map(b => `<tr><td><a href="#/block/${b.id}">${b.height}</a></td><td class="mono">${short(b.id)}</td><td>${when(b.timestamp)}</td><td class="num">${b.tx_count}</td><td class="num">${b.weight.toLocaleString()}</td></tr>`).join("") + `</table>`;
   app.innerHTML = h;
@@ -151,6 +157,14 @@ async function address(a) {
    <tr><td>Spent</td><td>${btc(cs.spent_txo_sum)} tBTC from ${cs.spent_txo_count} outputs</td></tr></table>
    <h2>Transactions</h2><table><tr><th>Txid</th><th>Block</th></tr>` +
    txs.map(x => `<tr><td class="mono"><a href="#/tx/${x.txid}">${x.txid}</a></td><td>${x.status.confirmed ? x.status.block_height : "mempool"}</td></tr>`).join("") + `</table>`;
+}
+async function faucet(e) {
+  e.preventDefault(); const out = document.getElementById("fres"); out.textContent = "sending…";
+  try {
+    const r = await fetch("/faucet", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({address: document.getElementById("fa").value.trim()})});
+    const d = await r.json();
+    out.innerHTML = d.txid ? `sent ${d.amount_tbtc} tBTC: <a href="#/tx/${d.txid}">${d.txid}</a>` : `<span class="bad">${esc(d.error)}</span>`;
+  } catch (err) { out.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
 }
 function go(e) {
   e.preventDefault(); const q = document.getElementById("q").value.trim();

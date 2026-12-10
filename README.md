@@ -49,3 +49,24 @@ cargo build --release -p rbitcoin-node -p rbitcoin-cli
 ```
 
 `web/index.html` is the explorer: a static page over the node's Esplora API.
+
+## Wallet
+
+`pq/wallet.py` is a command-line wallet for this chain. Python 3 only, no packages.
+
+```bash
+git clone https://github.com/punithbm/surge-pqnet && cd surge-pqnet
+python3 -I pq/wallet.py init          # keys in ~/.pqnet-wallet.json
+python3 -I pq/wallet.py faucet        # 1 tBTC, confirms in about 30 s
+python3 -I pq/wallet.py balance
+python3 -I pq/wallet.py send <tb1 address> 0.1               # SHRINCS leaf
+python3 -I pq/wallet.py send <tb1 address> 0.1 --schnorr     # Schnorr leaf
+python3 -I pq/wallet.py lock 0.5 --blocks 10                 # 2-of-3 SHRINCS vault
+python3 -I pq/wallet.py locks
+python3 -I pq/wallet.py unlock <txid>:0                      # 2-of-3 path, any time
+python3 -I pq/wallet.py unlock <txid>:0 --recovery           # one key, after 10 blocks
+```
+
+Each key signs 32 small stateful signatures, then falls back to 5,777-byte
+stateless ones. The counter lives in the wallet file: never restore an old copy
+of it and keep signing, or a one-time key gets used twice.

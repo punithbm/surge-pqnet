@@ -5,7 +5,7 @@ P2MR (BIP 360 draft) spends use the BIP342 common signature message, so one
 sighash function serves both the Schnorr leaves (key_version 0x00) and the
 SHRINCS leaves (key_version 0x03, bip-checkshrincs draft).
 """
-import base64, hashlib, json, struct, urllib.request
+import base64, hashlib, json, struct, urllib.error, urllib.request
 from dataclasses import dataclass, field
 
 # ---------- hashing ----------
@@ -170,3 +170,37 @@ class Cli:
         out = r.stdout.strip()
         try: return json.loads(out)
         except ValueError: return out
+
+# ---------- address decoding (bech32 / bech32m, any witness version) ----------
+def addr_to_spk(addr, hrp="tb"):
+    addr = addr.strip().lower()
+    if not addr.startswith(hrp + "1"): raise ValueError("not a " + hrp + "1 address")
+    data = [_CH.index(c) for c in addr[len(hrp) + 1:]]
+    hx = [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp]
+    chk = _polymod(hx + data)
+    ver = data[0]
+    if chk != (1 if ver == 0 else 0x2bc830a3): raise ValueError("bad checksum")
+    prog = bytes(_conv5to8(data[1:-6]))
+    if not 2 <= len(prog) <= 40 or (ver == 0 and len(prog) not in (20, 32)): raise ValueError("bad program")
+    return bytes([0x50 + ver if ver else 0, len(prog)]) + prog
+def _conv5to8(d):
+    acc = bits = 0; out = []
+    for v in d:
+        acc = (acc << 5) | v; bits += 5
+        while bits >= 8: bits -= 8; out.append((acc >> bits) & 0xff)
+    if bits >= 5 or (acc & ((1 << bits) - 1)): raise ValueError("bad padding")
+    return out
+
+# ---------- Esplora HTTP client ----------
+class Esplora:
+    def __init__(self, base): self.base = base.rstrip("/")
+    def get(self, path, raw=False):
+        with urllib.request.urlopen(self.base + path, timeout=30) as r:
+            b = r.read().decode()
+        return b if raw else json.loads(b)
+    def broadcast(self, hexstr):
+        req = urllib.request.Request(self.base + "/tx", hexstr.encode(), {"Content-Type": "text/plain"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r: return r.read().decode().strip()
+        except urllib.error.HTTPError as e:
+            raise RuntimeError("broadcast refused: " + e.read().decode()[:300])

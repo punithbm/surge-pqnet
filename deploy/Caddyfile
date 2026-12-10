@@ -4,8 +4,18 @@
 # Replace :80 with the domain once DNS points here; Caddy then gets a certificate itself.
 :80 {
 	header -Server
+	request_body {
+		max_size 400KB
+	}
+	handle /faucet {
+		reverse_proxy 127.0.0.1:8090
+	}
 	handle_path /api/* {
-		@write not method GET HEAD
+		# Reads, plus POST /tx to broadcast. Nothing else writes.
+		@write {
+			not method GET HEAD
+			not path /tx
+		}
 		respond @write "read-only" 405
 		reverse_proxy 127.0.0.1:3000
 	}
