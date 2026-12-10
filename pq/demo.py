@@ -86,7 +86,16 @@ def w_exit(h0, h3): return w_user(h3, {"u1", "u2"})
 def w_faucet(h0, h3): return [schnorr_sign(h0, K["faucet"])]
 WITNESS = {"repay_mpc": w_repay_mpc, "repay_pq": w_repay_pq, "liq_mpc": w_liq_mpc, "liq_pq": w_liq_pq, "exit": w_exit}
 
-def sig_len(): return shr.SHRINCS_SF_SIGNATURE_SIZE_MAX if STATEFUL else shr.SHRINCS_SL_SIGNATURE_SIZE
+_SF_LEN = {}
+def sig_len(name):
+    """Exact signature length the next signature from `name` will have."""
+    if not STATEFUL: return shr.SHRINCS_SL_SIGNATURE_SIZE
+    ctr = K["shrincs"][name]["ctr"]
+    if ctr not in _SF_LEN:   # a throwaway key of the same shape signs at that counter
+        if "probe" not in _SF_LEN:
+            _SF_LEN["probe"] = shr.shrincs_keygen(b"\x00" * 48, bytes([shr.FXMSS_SHAPE_UNBALANCED, 16]))[0]
+        _SF_LEN[ctr] = len(shr.shrincs_sign(b"\x00" * 32, CTX, _SF_LEN["probe"], ctr, None))
+    return _SF_LEN[ctr]
 
 def spend_p2mr(prev_txid, prev_vout, prev_value, prev_spk, script, path, witness_fn, out_spk, sequence=0xfffffffd, label=""):
     """One-input one-output spend through a P2MR leaf. Signs twice only for the fee: first with
@@ -100,7 +109,7 @@ def spend_p2mr(prev_txid, prev_vout, prev_value, prev_spk, script, path, witness
         tx.vin[0].witness = witness_fn(h0, h3) + [script, cb]
     # size pass with placeholder signatures of exact length
     real_shrincs, real_schnorr = globals()["shrincs_sig"], globals()["schnorr_sign"]
-    globals()["shrincs_sig"] = lambda name, msg: b"\x00" * sig_len()
+    globals()["shrincs_sig"] = lambda name, msg: b"\x00" * sig_len(name)
     globals()["schnorr_sign"] = lambda msg, sk, aux=b"": b"\x00" * 64
     try: sign()
     finally: globals()["shrincs_sig"], globals()["schnorr_sign"] = real_shrincs, real_schnorr
@@ -112,7 +121,10 @@ def spend_p2mr(prev_txid, prev_vout, prev_value, prev_spk, script, path, witness
     return tx, raw, {"label": label, "vsize": tx.vsize(), "weight": len(tx.ser(False)) * 3 + len(tx.ser()), "witness_bytes": wit,
                      "fee_sat": fee, "sign_seconds": round(took, 1)}
 
-def mine(n=1): return cli("generatetodescriptor", str(n), f"raw({FAUCET_SPK.hex()})")
+def mine(n=1):
+    """The chain is mined by pq/miner.py; wait for n more blocks."""
+    want = cli("getblockcount") + n
+    while cli("getblockcount") < want: time.sleep(2)
 def coinbase_utxos():
     tip = cli("getblockcount"); out = []
     for h in range(1, tip - 99):
@@ -128,9 +140,11 @@ def accept(raw):
     return r.get("allowed", False), r.get("reject-reason", "")
 
 def main():
+    if sys.argv[2:] == ["faucet-spk"]:
+        print(FAUCET_SPK.hex()); return
     results = {"stateful": STATEFUL, "vault_address": p2mr_address(VAULT_ROOT), "vault_spk": VAULT_SPK.hex(),
                "leaves": {n: s.hex() for n, s in LEAVES}, "spends": [], "negative": []}
-    if cli("getblockcount") < 110: mine(110 - cli("getblockcount"))
+    if cli("getblockcount") < 110: mine(110 - cli("getblockcount"))  # coinbases mature after 100
     used = set(json.load(open(os.path.join(WORK, "used.json")))) if os.path.exists(os.path.join(WORK, "used.json")) else set()
     pool = [u for u in coinbase_utxos() if f"{u[0]}:{u[1]}" not in used]
 
