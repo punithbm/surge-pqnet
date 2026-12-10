@@ -178,6 +178,7 @@ def cmd_unlock(a):
     w = load(); txid, vout = a.outpoint.split(":"); vout = int(vout)
     l = next((x for x in w["locks"] if x["txid"] == txid and x["vout"] == vout), None)
     if not l: sys.exit("not one of this wallet's vaults; see: wallet.py locks")
+    if es.get(f"/tx/{txid}/outspend/{vout}").get("spent"): sys.exit("this vault is already spent; see: wallet.py locks")
     leaves = vault_leaves(w, l["blocks"]); root, paths, vspk = tree(leaves)
     _, _, my_spk = tree(main_leaves(w))
     if a.recovery:
