@@ -14,3 +14,6 @@ mkdir -p /srv/pqnet && install -m 644 $R/web/index.html $R/web/vault.html $R/web
 install -d -o pqnet -g pqnet -m 700 /home/pqnet/playground
 systemctl daemon-reload
 systemctl restart caddy   # admin API is off, so reload cannot work
+systemctl enable -q pqnet-faucet pqnet-playground
+systemctl restart pqnet-faucet pqnet-playground
+sleep 2; systemctl is-active caddy pqnet-node pqnet-miner pqnet-faucet pqnet-playground
