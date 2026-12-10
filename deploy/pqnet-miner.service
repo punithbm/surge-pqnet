@@ -9,5 +9,13 @@ Environment=RB_CLI=/home/pqnet/rbitcoin/target/release/rbitcoin-cli RB_DATADIR=/
 ExecStart=/bin/sh -c 'exec /usr/bin/python3 -I pq/miner.py run /home/pqnet/miner.key $(cat /home/pqnet/faucet-spk.hex)'
 Restart=always
 RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/home/pqnet/pqnet-pub/rpc.sock
 [Install]
 WantedBy=multi-user.target
