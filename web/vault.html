@@ -26,6 +26,8 @@
   .choice { text-align: left; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 14px; background: var(--card); cursor: pointer; font: inherit; color: inherit; width: 100% }
   .choice:hover:not(:disabled) { border-color: var(--orange) }
   .choice:disabled { opacity: .5; cursor: default }
+  .choice.tried:disabled, .choice.picked:disabled { opacity: 1 }
+  .choice.picked { border-color: var(--orange); background: var(--cream-light) }
   .choice b { display: block; margin-bottom: 4px }
   .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--cream); border-top-color: var(--orange); border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -2px; margin-right: 6px }
   @keyframes s { to { transform: rotate(360deg) } }
@@ -124,13 +126,13 @@ function render() {
   const tried = Object.fromEntries(V.cheats.map(c => [c.case, c]));
   $("cheats").innerHTML = Object.entries(CHEAT).map(([k, c]) => {
     const r = tried[k];
-    return `<button class="choice" ${r || V.spend ? "disabled" : ""} onclick="cheat('${k}')"><b>${c.title}</b><span class="muted">${c.text}</span>
+    return `<button class="choice ${r ? "tried" : ""}" ${r || V.spend ? "disabled" : ""} onclick="cheat('${k}')"><b>${c.title}</b><span class="muted">${c.text}</span>
       ${r ? `<div style="margin-top:8px"><span class="pill ${r.allowed ? "bad" : "ok"}">${r.allowed ? "Allowed" : "Rejected by the node"}</span>
       <div class="mono muted" style="margin-top:6px">${esc(r.reason || r.what)}</div></div>` : ""}</button>`;
   }).join("");
   $("leaves").innerHTML = V.leaves.map(l => {
     const m = LEAF[l.name], wait = l.name === "exit" && V.confirmations < V.csv_blocks;
-    return `<button class="choice" ${V.spend || wait ? "disabled" : ""} onclick="spend('${l.name}')"><b>${m.title}</b><span class="muted">${m.text}</span>
+    return `<button class="choice ${V.spend && V.spend.leaf === l.name ? "picked" : ""}" ${V.spend || wait ? "disabled" : ""} onclick="spend('${l.name}')"><b>${m.title}</b><span class="muted">${m.text}</span>
       ${wait ? `<div class="pill" style="margin-top:8px">Opens in ${V.csv_blocks - V.confirmations} block${V.csv_blocks - V.confirmations === 1 ? "" : "s"}</div>` : ""}</button>`;
   }).join("");
   if (V.spend) {
