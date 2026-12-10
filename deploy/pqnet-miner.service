@@ -16,6 +16,6 @@ PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
-ReadWritePaths=/home/pqnet/pqnet-pub/rpc.sock
+ReadWritePaths=-/home/pqnet/pqnet-pub/rpc.sock
 [Install]
 WantedBy=multi-user.target
