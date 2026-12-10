@@ -28,6 +28,7 @@ USERS, RP, LP = ["u0", "u1", "u2"], ["r0", "r1", "r2", "r3"], ["l0", "l1", "l2",
 OP_NUMEQUALVERIFY = 0x9d
 LIMITS = {"ip": (10, 3600), "all": (60, 3600)}
 seen = {}; jobs = {}; work = queue.Queue(); vlock = threading.Lock()
+MAX_QUEUE = 20; busy = set(); jlock = threading.Lock()   # one queued or running job per vault
 
 # ---------- vault files ----------
 def vpath(vid): return os.path.join(DIR, vid + ".json")
@@ -161,14 +162,25 @@ def public(v):
 
 def worker():
     while True:
-        jid, fn, args = work.get()
+        jid, fn, args, vid = work.get()
         jobs[jid]["state"] = "running"
         try: jobs[jid].update(state="done", result=fn(*args))
         except Exception as e: jobs[jid].update(state="error", error=str(e)[:300])
+        jobs[jid]["finished"] = time.time()
+        with jlock: busy.discard(vid)
 threading.Thread(target=worker, daemon=True).start()
-def submit(fn, *args):
-    jid = secrets.token_hex(8); jobs[jid] = {"id": jid, "state": "queued", "queued_ahead": work.qsize()}
-    work.put((jid, fn, args)); return jobs[jid]
+def submit(fn, *args, vid=None):
+    """Returns the job, or None when the queue is full or this vault already has a job."""
+    with jlock:
+        now = time.time()
+        for k in [k for k, j in jobs.items() if now - j.get("finished", now) > 3600]: del jobs[k]
+        if work.qsize() >= MAX_QUEUE or (vid and vid in busy): return None
+        if vid: busy.add(vid)
+        jid = secrets.token_hex(8); jobs[jid] = {"id": jid, "state": "queued", "queued_ahead": work.qsize()}
+        work.put((jid, fn, args, vid)); return jobs[jid]
+def accepted(handler, job):
+    if job is None: return handler.reply(429, {"error": "busy: this vault already has a step running, or the queue is full"})
+    return handler.reply(202, job)
 
 # ---------- HTTP ----------
 class H(BaseHTTPRequestHandler):
@@ -198,16 +210,20 @@ class H(BaseHTTPRequestHandler):
             for kind, key in (("ip", ip), ("all", "")):
                 n, win = LIMITS[kind]; hits = [t for t in seen.get((kind, key), []) if now - t < win]; seen[(kind, key)] = hits
                 if len(hits) >= n: return self.reply(429, {"error": "too many vaults opened, try again later"})
-            for kind, key in (("ip", ip), ("all", "")): seen[(kind, key)].append(now)
-            return self.reply(202, submit(job_open, ip))
+            job = submit(job_open, ip)
+            if job: 
+                for kind, key in (("ip", ip), ("all", "")): seen[(kind, key)].append(now)
+            return accepted(self, job)
         if len(p) == 5 and p[2] == "vault" and p[4] in ("spend", "cheat"):
-            try: vload(p[3])
+            try: v = vload(p[3])
             except KeyError: return self.reply(404, {"error": "no such vault"})
+            if v["spend"]: return self.reply(409, {"error": "this vault is already closed"})
             if p[4] == "spend":
                 if b.get("leaf") not in ORDER: return self.reply(400, {"error": "leaf must be one of " + ", ".join(ORDER)})
-                return self.reply(202, submit(job_spend, p[3], b["leaf"], bool(b.get("stateless"))))
+                return accepted(self, submit(job_spend, p[3], b["leaf"], bool(b.get("stateless")), vid=p[3]))
             if b.get("case") not in CHEATS: return self.reply(400, {"error": "case must be one of " + ", ".join(CHEATS)})
-            return self.reply(202, submit(job_cheat, p[3], b["case"]))
+            if any(c["case"] == b["case"] for c in v["cheats"]): return self.reply(409, {"error": "already tried on this vault"})
+            return accepted(self, submit(job_cheat, p[3], b["case"], vid=p[3]))
         self.reply(404, {"error": "not found"})
     def log_message(self, *a): pass
 
