@@ -9,6 +9,7 @@
 <body>
 <main id="app">Loading…</main>
 <script src="/nav.js"></script>
+<script src="/inspect.js"></script>
 <script>
 const API = "/api";
 const app = document.getElementById("app");
@@ -58,11 +59,6 @@ function witnessLabel(hex) {
   return [n + " bytes", ""];
 }
 const VAULT_LEAVES = [["repay_mpc","Repay"],["repay_pq","Repay, PQ"],["liq_mpc","Liquidate"],["liq_pq","Liquidate, PQ"],["exit","Exit"]];
-function treeHtml(active) {
-  return `<div class="row" style="gap:6px;margin:10px 0 4px">${VAULT_LEAVES.map(([k, l]) =>
-    `<span class="pill ${k === active ? "or" : ""}" style="${k === active ? "outline:2px solid var(--orange)" : "opacity:.6"}">${l}</span>`).join("")}</div>
-    <p class="muted" style="font-size:13px;margin:4px 0 0">Only the highlighted leaf is revealed on chain; the other four stay hidden behind the Merkle root.</p>`;
-}
 
 // ---- views ----
 async function home() {
@@ -72,22 +68,31 @@ async function home() {
   let h = `<section class="card hero">
     <span class="pill or">Experiment · draft BIPs</span>
     <h1 style="margin-top:12px">A Surge loan vault,<br>post-quantum.</h1>
-    <p>Each vault is one P2MR output (BIP 360 draft) with five spending paths. The signer network can sign them with today's
-    threshold Schnorr keys or with SHRINCS hash-based signatures (bip-checkshrincs draft). Every block and spend here is checked by a real node.</p>
+    <p>One P2MR output (BIP 360 draft) per loan, with five ways to spend it. The signers can use today's threshold Schnorr key
+    or SHRINCS hash-based keys (draft). A real node checks every block and spend.</p>
     <div class="row"><a class="btn primary" href="/vault.html">Open a vault</a><a class="btn" href="#/faucet">Get test coins</a>
       <a class="btn" href="https://github.com/punithbm/surge-pqnet#the-chain">Run your own node</a></div>
     <div class="stats">
       <div class="stat"><b>${Number(height).toLocaleString()}</b><span>blocks</span></div>
       <div class="stat"><b>30 s</b><span>block time</span></div>
-      <div class="stat"><b>${ago(last.timestamp)}</b><span>last block</span></div>
+      <div class="stat"><span>last block</span><b>${ago(last.timestamp)}</b></div>
       <div class="stat"><b>5</b><span>leaves per vault</span></div>
     </div></section>`;
-  h += faucetCard();
+  const ref = demo && demo.runs && demo.runs.find(r => r.stateful) || (demo && demo.runs && demo.runs[0]);
+  if (ref) h += `<section class="card" id="inspect"></section>`;
   if (demo && demo.runs && demo.runs.length) h += demoCard(demo);
+  h += faucetCard();
   h += `<section class="card"><h2>Latest blocks</h2><p class="muted">Every block is signed by the chain's one block-signing key (BIP325).</p>
     <table><tr><th>Height</th><th>Hash</th><th>Mined</th><th class="r">Txs</th><th class="r">Weight</th></tr>` +
     blocks.map(b => `<tr><td><a href="#/block/${b.id}">${b.height.toLocaleString()}</a></td><td class="mono">${short(b.id)}</td><td>${ago(b.timestamp)}</td><td class="r">${b.tx_count}</td><td class="r">${b.weight.toLocaleString()}</td></tr>`).join("") + `</table></section>`;
   app.innerHTML = h;
+  if (ref) {
+    // Check the rebuilt root against the chain, not against results.json: read the output the reference spend consumed.
+    let onchain = null;
+    try { const sp = ref.spends.find(s => s.label === "liq_mpc"); if (sp) onchain = (await j("/tx/" + sp.txid)).vin[0].prevout.scriptpubkey; } catch (_) {}
+    mountInspector(document.getElementById("inspect"), buildPQVault(ref.leaves), {address: ref.vault_address, onchainSpk: onchain, used: null,
+      title: "Inside the vault"});
+  }
 }
 function faucetCard() {
   return `<section class="card" id="faucet"><h2>Faucet</h2><p class="muted">1 tBTC per request, once per address per hour.
@@ -142,11 +147,16 @@ async function tx(id) {
     const w = v.witness || [];
     if (v.prevout && v.prevout.scriptpubkey.startsWith("5220") && w.length >= 2) {
       const cb = w[w.length - 1], script = w[w.length - 2], items = w.slice(0, -2), [key, title, who] = leafInfo(script);
-      h += `<div class="note" style="margin:14px 0"><b>${esc(title)}</b> · signed by ${esc(who)}${key ? treeHtml(key) : ""}</div>
-        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))"><div><p class="muted" style="margin:0">Leaf script, ${script.length / 2} bytes</p><pre>${scriptHtml(script)}</pre>
-        <p class="muted" style="font-size:13px">Control block ${cb.length / 2} B: ${(cb.length / 2 - 1) / 32} Merkle step(s), no internal key, no key path.</p></div>
-        <div><p class="muted" style="margin:0">Witness</p><table>` +
-        items.map(it => { const [a, b] = witnessLabel(it); return `<tr><td>${esc(a)} <span class="muted">${esc(b)}</span></td><td class="r">${(it.length / 2).toLocaleString()} B</td></tr>`; }).join("") +
+      const roles = key ? witnessRoles(script, key) : [], proof = rootFromControlBlock(script, cb), ok = "5220" + proof.root === v.prevout.scriptpubkey;
+      h += `<div class="note" style="margin:14px 0"><b>${esc(title)}</b> · signed by ${esc(who)}</div>
+        <p class="muted" style="margin:0 0 6px">Leaf script, ${script.length / 2} bytes</p>${scriptView(script, key)}
+        <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-top:16px"><div><p class="muted" style="margin:0 0 6px">Proof that this script is in the vault, recomputed in your browser</p><table class="proof">
+        <tr><td>Leaf hash</td><td class="mono">${short(proof.leaf)}</td></tr>` +
+        proof.steps.map((st, n) => `<tr><td>+ sibling ${n + 1}</td><td class="mono">${short(st.sibling)} → ${short(st.to)}</td></tr>`).join("") +
+        `<tr><td>Vault address</td><td>${ok ? `<span class="ok">root matches the output spent</span>` : `<span class="bad">root does not match</span>`}</td></tr></table>
+        <p class="muted" style="font-size:13px">Control block ${cb.length / 2} B: one byte, then ${proof.steps.length} sibling hash${proof.steps.length === 1 ? "" : "es"}. No internal key; the other leaves stay hidden.</p>
+        </div><div><p class="muted" style="margin:0 0 6px">Witness, one item per key</p><table>` +
+        items.map((it, n) => { const [a, b] = witnessLabel(it), role = (roles[n] || ""); return `<tr><td>${esc(role)}</td><td>${esc(a)} <span class="muted">${esc(b)}</span></td><td class="r">${(it.length / 2).toLocaleString()} B</td></tr>`; }).join("") +
         `</table></div></div>`;
     } else if (w.length) h += `<p class="muted">Witness: ${w.map(it => (it.length / 2) + " B").join(", ")}</p>`;
     h += `</section>`;

@@ -6,23 +6,7 @@
 <title>surge-pqnet vault playground</title>
 <link rel="stylesheet" href="/style.css">
 <style>
-  .rail { display: flex; gap: 8px; margin: 0 0 18px; flex-wrap: wrap }
-  .rail div { flex: 1; min-width: 150px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--card); border: 1px solid var(--line); font-size: 14px; color: var(--muted) }
-  .rail div b { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .05em }
-  .rail div.on { border-color: var(--orange); color: var(--ink); box-shadow: 0 0 0 3px var(--cream) }
-  .rail div.done { color: var(--ok) }
   .step.off { opacity: .45; pointer-events: none }
-  .tree { display: flex; flex-direction: column; align-items: center; gap: 0; margin: 14px 0 4px }
-  .tree .root { background: var(--ink); color: #fff; border-radius: var(--pill); padding: 8px 18px; font: 13px var(--mono) }
-  .tree .stem { width: 2px; height: 16px; background: var(--line) }
-  .tree .leaves { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; width: 100%; border-top: 2px solid var(--line); padding-top: 14px }
-  .leaf { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px; font-size: 13px; background: var(--card); transition: all .2s }
-  .leaf b { display: block; font-size: 14px; margin-bottom: 2px }
-  .leaf .k { font: 12px var(--mono); color: var(--muted) }
-  .leaf.pq { border-top: 3px solid var(--orange) } .leaf.mpc { border-top: 3px solid #1d4ed8 }
-  .leaf.used { background: var(--cream); border-color: var(--orange); box-shadow: 0 0 0 3px var(--cream) }
-  .leaf.hidden { opacity: .4 }
-  @media (max-width: 760px) { .tree .leaves { grid-template-columns: 1fr 1fr } }
   .choice { text-align: left; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 14px; background: var(--card); cursor: pointer; font: inherit; color: inherit; width: 100% }
   .choice:hover:not(:disabled) { border-color: var(--orange) }
   .choice:disabled { opacity: .5; cursor: default }
@@ -31,8 +15,7 @@
   .choice b { display: block; margin-bottom: 4px }
   .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--cream); border-top-color: var(--orange); border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -2px; margin-right: 6px }
   @keyframes s { to { transform: rotate(360deg) } }
-  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin-top: 8px; flex-wrap: wrap }
-  .legend i { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 6px }
+  .step h2 .tick { color: var(--ok); margin-left: 6px; font-size: 15px }
 </style>
 </head>
 <body>
@@ -40,30 +23,27 @@
   <section class="card hero">
     <span class="pill or">Vault playground</span>
     <h1 style="margin-top:12px">Open a vault. Try to break it. Close it like a loan.</h1>
-    <p>Every Surge loan locks BTC in its own vault. Here each vault is a P2MR output with five ways to spend it, and each step below
-    is a real transaction checked by the surge-pqnet node. Keys are made fresh for every vault and held by this server for the demo.</p>
+    <p>Every Surge loan locks BTC in its own vault. Each step below is a real transaction checked by the node.
+    Keys are made fresh per vault and held by this server for the demo.</p>
   </section>
-
-  <div class="rail"><div id="r1" class="on"><b>Step 1</b>Open a vault</div><div id="r2"><b>Step 2</b>Try to cheat</div><div id="r3"><b>Step 3</b>Close the loan</div></div>
 
   <section class="card step" id="s1">
-    <h2>1. Open a vault</h2>
-    <p class="muted">Makes 11 SHRINCS keys (3 for the user, 4 repay signers, 4 liquidation signers) and 2 Schnorr keys standing in for the
-    signer network's cb-mpc keys, builds the tree, and sends 1 tBTC from the faucet into it. Takes about 15 seconds.</p>
+    <h2>1. Open a vault<span class="tick" id="t1"></span></h2>
+    <p class="muted">Makes fresh keys (11 SHRINCS, plus 2 Schnorr keys standing in for the TSN's cb-mpc keys), builds the vault and funds it with 1 tBTC. About 15 s.</p>
     <button class="btn primary" id="open" onclick="openVault()">Open a vault</button>
     <div id="st1" style="margin-top:12px"></div>
-    <div id="anatomy"></div>
   </section>
+  <section class="card" id="anatomy" style="display:none"></section>
 
   <section class="card step off" id="s2">
-    <h2>2. Try to cheat</h2>
+    <h2>2. Try to cheat<span class="tick" id="t2"></span></h2>
     <p class="muted">Each attempt is signed for real and handed to the node to check (<code>testmempoolaccept</code>). Nothing is broadcast.</p>
     <div class="grid" id="cheats"></div>
     <div id="st2" style="margin-top:12px"></div>
   </section>
 
   <section class="card step off" id="s3">
-    <h2>3. Close the loan</h2>
+    <h2>3. Close the loan<span class="tick" id="t3"></span></h2>
     <p class="muted">Pick how this loan ends. A vault closes once.</p>
     <label style="font-size:14px;display:block;margin:0 0 12px"><input type="checkbox" id="stateless"> Stateless SHRINCS signatures:
       5,777 bytes each and about 6 s to sign, with no counter to keep. Default is stateful: 548 bytes and up.</label>
@@ -72,6 +52,7 @@
   </section>
 </main>
 <script src="/nav.js"></script>
+<script src="/inspect.js"></script>
 <script>
 // Copy for the leaves and cheat attempts lives here; edit it in one place.
 const LEAF = {
@@ -104,23 +85,25 @@ async function wait(job, out, label) {
     await new Promise(r => setTimeout(r, 1000));
   }
 }
-function setRail() {
-  const step = !V ? 1 : V.spend ? 4 : 2;
-  [1, 2, 3].forEach(n => { const el = $("r" + n); el.className = n < step ? "done" : (n === step || (step === 2 && n === 3)) ? "on" : ""; });
+function setTicks() {
+  $("t1").textContent = V ? "✓" : ""; $("t2").textContent = V && V.cheats.length ? "✓" : ""; $("t3").textContent = V && V.spend ? "✓" : "";
 }
-function anatomy() {
-  const used = V.spend && V.spend.leaf;
-  return `<div class="tree"><div class="root">P2MR root · ${esc(V.address.slice(0, 14))}…</div><div class="stem"></div><div class="leaves">` +
-    V.leaves.map(l => { const m = LEAF[l.name];
-      return `<div class="leaf ${m.kind} ${used ? (used === l.name ? "used" : "hidden") : ""}"><b>${m.title}</b>${esc(m.short)}<div class="k">${l.script_bytes} B script</div></div>`; }).join("") +
-    `</div></div><div class="legend"><span><i style="background:var(--orange)"></i>SHRINCS, post-quantum</span><span><i style="background:#1d4ed8"></i>Schnorr, signed by cb-mpc today</span>
-    ${used ? `<span>Only the leaf used is revealed on chain.</span>` : `<span>No key path: the tree is the only way in.</span>`}</div>`;
+let mounted = "";
+async function showInspector() {
+  const k = V.id + ":" + (V.spend ? V.spend.leaf : "");
+  if (k === mounted) return; mounted = k;
+  // The output as the chain has it, from the funding transaction.
+  let spk = null;
+  try { const t = await (await fetch("/api/tx/" + V.funding.txid)).json(); const o = t.vout.find(o => o.scriptpubkey_address === V.address); spk = o ? o.scriptpubkey : null; } catch (_) {}
+  const el = $("anatomy"); el.style.display = "";
+  mountInspector(el, buildPQVault(Object.fromEntries(V.leaves.map(l => [l.name, l.script]))),
+    {address: V.address, onchainSpk: spk, used: V.spend ? V.spend.leaf : null, title: "This vault"});
 }
 function render() {
-  setRail();
+  setTicks();
   $("st1").innerHTML = `<div class="note">Vault <a class="mono" href="/#/address/${V.address}">${V.address}</a><br>
     ${(V.funding.value / 1e8).toFixed(2)} tBTC locked in ${txl(V.funding.txid)} · ${V.confirmations ? `<span class="ok">${V.confirmations} confirmation${V.confirmations === 1 ? "" : "s"}</span>` : "waiting for the next block"} · keys made in ${V.keygen_seconds} s</div>`;
-  $("anatomy").innerHTML = anatomy();
+  showInspector();
   $("s1").querySelector("#open").style.display = "none";
   ["s2", "s3"].forEach(s => $(s).classList.remove("off"));   // stay readable after close; buttons disable themselves
   const tried = Object.fromEntries(V.cheats.map(c => [c.case, c]));

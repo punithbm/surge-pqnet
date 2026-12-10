@@ -34,7 +34,7 @@ a { color: var(--orange-600); text-decoration: none } a:hover { text-decoration:
 .search { flex-basis: 100%; display: flex }
 .search input { flex: 1; padding: 9px 14px; border-radius: var(--pill); border: 1px solid rgba(255,255,255,.14); background: var(--ink-2); color: #fff; font: 13px var(--mono) }
 .search input::placeholder { color: rgba(255,255,255,.45) }
-@media (min-width: 900px) { .search { flex-basis: 340px } .live { margin-left: 0 } }
+@media (min-width: 900px) { .search { flex: 1 1 200px; max-width: 300px; margin-left: auto } .live { margin-left: 0 } }
 
 /* layout */
 main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 60px }
@@ -44,10 +44,11 @@ main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 60px }
 h1 { font-size: 30px; line-height: 1.15; margin: 0 0 10px; letter-spacing: -.02em }
 .hero { background: var(--cream); border: 0; padding: 30px 30px 26px }
 .hero p { max-width: 720px; color: var(--ink-muted); margin: 0 0 18px }
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 20px 0 4px }
-.stat { background: var(--cream-light); border-radius: var(--radius-sm); padding: 12px 14px }
-.stat b { display: block; font-size: 22px; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
-.stat span { font-size: 12px; color: var(--muted) }
+.stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 0; margin: 18px 0 0; font-size: 14px; color: var(--ink-muted) }
+.stat { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap }
+.stat + .stat::before { content: ""; width: 1px; height: 12px; background: var(--line, #e0d6cc); margin: 0 14px; align-self: center }
+.stat b { font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums }
+.stat span { font-size: 13px; color: var(--muted) }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px }
 
@@ -82,3 +83,24 @@ pre { background: var(--code); padding: 12px 14px; border-radius: var(--radius-s
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--orange); vertical-align: -1px; margin-right: 4px }
 table.ref td { vertical-align: middle }
 .foot { text-align: center; color: var(--muted); font-size: 13px; padding: 10px 0 30px }
+
+/* vault inspector (inspect.js) */
+.insp-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px }
+.kdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: 0 }
+.insp-body { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: start }
+@media (max-width: 900px) { .insp-body { grid-template-columns: 1fr } }
+.insp-tree { background: var(--cream-light); border-radius: var(--radius-sm); padding: 10px }
+.insp-svg { width: 100%; height: auto; display: block; font-family: var(--sans) }
+.insp-panel h3 { margin: 2px 0 6px; font-size: 18px }
+.insp-panel p { font-size: 14px; color: var(--ink-muted); margin: 0 0 10px }
+.insp-panel .kv td:first-child { white-space: nowrap; width: 1% }
+.insp-cat { font-size: 11px !important; letter-spacing: .12em; text-transform: uppercase; color: var(--muted) !important; margin: 0 !important }
+.sv { background: var(--code); border-radius: var(--radius-sm); padding: 10px 12px; font: 12.5px/1.75 var(--mono); overflow-x: auto }
+.sv-l { white-space: nowrap } .sv-d { color: var(--ink-muted) } .sv-n { color: var(--muted); margin-left: 10px; font-family: var(--sans); font-size: 12px }
+.insp-cmp { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px }
+.insp-cmp summary { cursor: pointer; font-weight: 600; color: var(--orange-600) }
+.cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 12px }
+@media (max-width: 760px) { .cmp { grid-template-columns: 1fr } }
+.cmp h4 { margin: 0 0 6px; font-size: 14px } .cmp p { font-size: 13px; color: var(--ink-muted) }
+.cmp-svg { width: 100%; max-width: 320px; height: auto; background: var(--cream-light); border-radius: var(--radius-sm); font-family: var(--sans) }
+.proof td { font-size: 13px }
