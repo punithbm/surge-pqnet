@@ -133,8 +133,37 @@ async function block(id) {
    <section class="card"><h2>${b.tx_count} transaction${b.tx_count === 1 ? "" : "s"}</h2><table><tr><th>Txid</th><th class="r">In</th><th class="r">Out</th><th class="r">Fee</th></tr>` +
    txs.map(x => `<tr><td class="mono"><a href="#/tx/${x.txid}">${x.txid}</a></td><td class="r">${x.vin.length}</td><td class="r">${x.vout.length}</td><td class="r">${x.fee}</td></tr>`).join("") + `</table></section>`;
 }
+// One card per P2MR spend with the facts people check: leaf, signature bytes, size, fee.
+const ordinal = n => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+function sigPart(hex, role) {
+  const n = hex.length / 2;
+  if (n === 64 || n === 65) return `${n} Schnorr (${role})`;
+  if (n === 5777) return `5,777 SHRINCS (${role}, stateless)`;
+  const ctr = (n - 548) / 16;
+  return `${n.toLocaleString()} SHRINCS (${role}${Number.isInteger(ctr) && ctr >= 0 ? `, ${ordinal(ctr + 1)} stateful leaf` : ""})`;
+}
+function proofCard(x, p) {
+  const sigs = p.items.map((it, i) => it ? sigPart(it, p.roles[i] || "key " + (i + 1)) : null).filter(Boolean).reverse();
+  const total = p.items.reduce((n, it) => n + it.length / 2, 0), empty = p.items.filter(it => !it).length;
+  const rows = [
+    ["Transaction", x.txid],
+    ["Leaf", `${p.title}: ${p.who}`],
+    ["Signatures", `${sigs.length} signature${sigs.length === 1 ? "" : "s"}, ${total.toLocaleString()} bytes: ${sigs.join(" + ")}${empty ? ` (${empty} empty slot${empty === 1 ? "" : "s"})` : ""}`],
+    ["Script path", `${p.scriptBytes.toLocaleString()} B leaf, ${p.cbBytes} B control block, ${p.ok ? "folds to the vault address" : "does NOT fold to the address"}`],
+    ["Size", `${x.size.toLocaleString()} bytes, ${Math.ceil(x.weight / 4).toLocaleString()} vB, fee ${x.fee.toLocaleString()} sats`],
+  ];
+  if (p.signSeconds != null) rows.push(["Signing", `${p.signSeconds} s for all signatures (reference run)`]);
+  rows.push(["Status", x.status.confirmed ? `confirmed in block ${x.status.block_height.toLocaleString()} of surge-pqnet` : "in the mempool"]);
+  const text = rows.map(([k, v]) => k.padEnd(13) + v).join("\n");
+  return `<section class="card proofcard"><div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="pc-t">Post-quantum vault spend</span>
+    <button class="btn" style="padding:4px 12px;font-size:12px" onclick="navigator.clipboard.writeText(this.dataset.t);this.textContent='Copied'" data-t="${esc(text)}">Copy as text</button></div>
+    <table>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${k === "Transaction" ? `<span class="pc-h">${esc(v)}</span>` : esc(v)}</td></tr>`).join("")}</table></section>`;
+}
 async function tx(id) {
   const x = await j("/tx/" + id), vsize = Math.ceil(x.weight / 4);
+  let demo = null; try { demo = await (await fetch("/results.json")).json(); } catch (_) {}
+  const known = demo ? demo.runs.flatMap(r => r.spends).find(s => s.txid === x.txid) : null;
+  let card = "";
   let h = `<section class="card"><span class="pill">Transaction</span> ${x.status.confirmed ? `<span class="pill ok">Confirmed</span>` : `<span class="pill or">In mempool</span>`}
     <p class="mono" style="margin:10px 0">${x.txid}</p><table class="kv">
     <tr><td>Block</td><td>${x.status.confirmed ? `<a href="#/block/${x.status.block_hash}">${x.status.block_height.toLocaleString()}</a>, ${ago(x.status.block_time)}` : "not yet"}</td></tr>
@@ -148,6 +177,7 @@ async function tx(id) {
     if (v.prevout && v.prevout.scriptpubkey.startsWith("5220") && w.length >= 2) {
       const cb = w[w.length - 1], script = w[w.length - 2], items = w.slice(0, -2), [key, title, who] = leafInfo(script);
       const roles = key ? witnessRoles(script, key) : [], proof = rootFromControlBlock(script, cb), ok = "5220" + proof.root === v.prevout.scriptpubkey;
+      if (!card && x.vin.length === 1) card = proofCard(x, {title, who, items, roles, scriptBytes: script.length / 2, cbBytes: cb.length / 2, ok, signSeconds: known ? known.sign_seconds : null});
       h += `<div class="note" style="margin:14px 0"><b>${esc(title)}</b> · signed by ${esc(who)}</div>
         <p class="muted" style="margin:0 0 6px">Leaf script, ${script.length / 2} bytes</p>${scriptView(script, key)}
         <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-top:16px"><div><p class="muted" style="margin:0 0 6px">Proof that this script is in the vault, recomputed in your browser</p><table class="proof">
@@ -163,7 +193,7 @@ async function tx(id) {
   });
   h += `<section class="card"><h2>Outputs</h2><table><tr><th>#</th><th>Address</th><th class="r">tBTC</th></tr>` +
     x.vout.map((o, i) => `<tr><td>${i}</td><td class="mono">${o.scriptpubkey_address ? `<a href="#/address/${o.scriptpubkey_address}">${o.scriptpubkey_address}</a>` : esc(o.scriptpubkey_asm || o.scriptpubkey)}</td><td class="r">${btc(o.value)}</td></tr>`).join("") + `</table></section>`;
-  app.innerHTML = h;
+  app.innerHTML = card + h;
 }
 async function address(a) {
   const [info, txs] = await Promise.all([j("/address/" + a), j("/address/" + a + "/txs")]);

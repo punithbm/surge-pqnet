@@ -104,3 +104,9 @@ table.ref td { vertical-align: middle }
 .cmp h4 { margin: 0 0 6px; font-size: 14px } .cmp p { font-size: 13px; color: var(--ink-muted) }
 .cmp-svg { width: 100%; max-width: 320px; height: auto; background: var(--cream-light); border-radius: var(--radius-sm); font-family: var(--sans) }
 .proof td { font-size: 13px }
+
+/* spend proof card (tx pages) */
+.proofcard { background: var(--ink); color: #e8eaf2; border: 0 }
+.proofcard table { font: 13.5px/1.5 var(--mono) } .proofcard td { border-color: rgba(255,255,255,.1); vertical-align: top; padding: 9px 10px }
+.proofcard td:first-child { color: rgba(255,255,255,.6); white-space: nowrap; width: 1% }
+.pc-t { font-weight: 600; color: var(--orange) } .pc-h { color: #9db4ff; word-break: break-all }
