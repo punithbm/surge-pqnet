@@ -5,4 +5,4 @@ install -m 644 $R/deploy/pqnet-node.service $R/deploy/pqnet-miner.service /etc/s
 install -m 644 $R/deploy/Caddyfile /etc/caddy/Caddyfile
 mkdir -p /srv/pqnet && install -m 644 $R/web/index.html /srv/pqnet/index.html
 systemctl daemon-reload
-systemctl reload-or-restart caddy
+systemctl restart caddy   # admin API is off, so reload cannot work
