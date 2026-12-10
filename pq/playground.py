@@ -28,7 +28,7 @@ USERS, RP, LP = ["u0", "u1", "u2"], ["r0", "r1", "r2", "r3"], ["l0", "l1", "l2",
 OP_NUMEQUALVERIFY = 0x9d
 LIMITS = {"ip": (10, 3600), "all": (60, 3600)}
 seen = {}; jobs = {}; work = queue.Queue(); vlock = threading.Lock()
-MAX_QUEUE = 20; busy = set(); jlock = threading.Lock()   # one queued or running job per vault
+MAX_QUEUE = 20; busy = set(); jlock = threading.Lock(); rlock = threading.Lock()   # one queued or running job per vault
 
 # ---------- vault files ----------
 def vpath(vid): return os.path.join(DIR, vid + ".json")
@@ -206,13 +206,15 @@ class H(BaseHTTPRequestHandler):
         except Exception: return self.reply(400, {"error": "bad request"})
         ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[-1].strip()
         if p == ["", "pg", "vault"]:
-            now = time.time()
-            for kind, key in (("ip", ip), ("all", "")):
-                n, win = LIMITS[kind]; hits = [t for t in seen.get((kind, key), []) if now - t < win]; seen[(kind, key)] = hits
-                if len(hits) >= n: return self.reply(429, {"error": "too many vaults opened, try again later"})
-            job = submit(job_open, ip)
-            if job: 
+            with rlock:                                   # check and reserve together
+                now = time.time()
+                for kind, key in (("ip", ip), ("all", "")):
+                    n, win = LIMITS[kind]; hits = [t for t in seen.get((kind, key), []) if now - t < win]; seen[(kind, key)] = hits
+                    if len(hits) >= n: return self.reply(429, {"error": "too many vaults opened, try again later"})
                 for kind, key in (("ip", ip), ("all", "")): seen[(kind, key)].append(now)
+                job = submit(job_open, ip)
+                if not job:
+                    for kind, key in (("ip", ip), ("all", "")): seen[(kind, key)].remove(now)
             return accepted(self, job)
         if len(p) == 5 and p[2] == "vault" and p[4] in ("spend", "cheat"):
             try: v = vload(p[3])
