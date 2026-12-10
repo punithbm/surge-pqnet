@@ -26,3 +26,26 @@ same BIP342 message, so the on-chain result is identical.
 `pq/demo.py` funds one vault per leaf, spends it, and checks that a
 2-of-4 liquidation, a 1-of-3 user repay and an early exit are refused. Vendored references are
 pinned in `vendor/*/PINNED`.
+
+## The chain
+
+Custom signet, 30 s blocks, every block signed by one ECDSA key (`pq/miner.py`).
+P2MR and OP_CHECKSHRINCS are active from height 1.
+
+Challenge (BIP325, 1-of-1 bare multisig):
+
+```
+512103170d73fe2651fb28ca52cb8251c979da3e72cd7afce3993c36474159a8e8ac1451ae
+```
+
+Run your own node and check every block and spend yourself:
+
+```bash
+git clone -b surge/pqnet-signet https://github.com/punithbm/rbitcoin && cd rbitcoin
+cargo build --release -p rbitcoin-node -p rbitcoin-cli
+./target/release/rbitcoin-node --datadir ./pqnet --network signet \
+  --signet-challenge 512103170d73fe2651fb28ca52cb8251c979da3e72cd7afce3993c36474159a8e8ac1451ae \
+  --signet-block-time 30 --no-seeds --connect 3.7.91.89:38333 --rpc
+```
+
+`web/index.html` is the explorer: a static page over the node's Esplora API.

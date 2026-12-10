@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>surge-pqnet explorer</title>
+<style>
+  :root { --bg:#fff; --fg:#1a1a1a; --mut:#6b6b6b; --line:#e4e4e4; --acc:#c2410c; --ok:#15803d; --bad:#b91c1c; --code:#f6f6f4; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141414; --fg:#ececec; --mut:#9a9a9a; --line:#2c2c2c; --acc:#fb923c; --ok:#4ade80; --bad:#f87171; --code:#1d1d1d; } }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,sans-serif }
+  header { border-bottom:1px solid var(--line); padding:14px 20px; display:flex; gap:16px; align-items:center; flex-wrap:wrap }
+  header a.home { font-weight:600; color:var(--fg); text-decoration:none }
+  header form { flex:1; min-width:220px; display:flex }
+  header input { flex:1; padding:7px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); font:13px ui-monospace,monospace }
+  main { max-width:1080px; margin:0 auto; padding:20px }
+  h1 { font-size:20px; margin:0 0 4px } h2 { font-size:16px; margin:28px 0 10px }
+  .mut { color:var(--mut) } a { color:var(--acc) }
+  .mono, code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; word-break:break-all }
+  table { width:100%; border-collapse:collapse } td, th { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top }
+  th { font-weight:500; color:var(--mut); font-size:13px }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums }
+  .note { background:var(--code); border-radius:8px; padding:12px 14px; margin:14px 0 }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; border:1px solid var(--line) }
+  .ok { color:var(--ok) } .bad { color:var(--bad) }
+  pre { background:var(--code); padding:10px 12px; border-radius:6px; overflow-x:auto; white-space:pre-wrap; word-break:break-all; margin:6px 0 }
+  .kv td:first-child { width:170px; color:var(--mut) }
+</style>
+</head>
+<body>
+<header>
+  <a class="home" href="#/">surge-pqnet</a>
+  <span class="mut">P2MR + SHRINCS on a custom signet</span>
+  <form onsubmit="go(event)"><input id="q" placeholder="block height, block hash, txid or tb1z address"></form>
+</header>
+<main id="app">Loading…</main>
+<script>
+const API = "/api";
+const app = document.getElementById("app");
+const j = async p => { const r = await fetch(API + p); if (!r.ok) throw new Error(p + ": " + r.status + " " + await r.text()); return r.json(); };
+const t = async p => { const r = await fetch(API + p); if (!r.ok) throw new Error(p + ": " + r.status); return r.text(); };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const short = h => h.length > 20 ? h.slice(0, 10) + "…" + h.slice(-8) : h;
+const btc = s => (s / 1e8).toFixed(8);
+const when = ts => new Date(ts * 1000).toISOString().replace("T", " ").slice(0, 19) + " UTC";
+
+// ---- tapscript decoding (P2MR leaves) ----
+const OPS = {0x00:"OP_0",0x4f:"OP_1NEGATE",0x75:"OP_DROP",0x9c:"OP_NUMEQUAL",0x9d:"OP_NUMEQUALVERIFY",0xac:"OP_CHECKSIG",0xad:"OP_CHECKSIGVERIFY",
+  0xba:"OP_CHECKSIGADD",0xb1:"OP_CHECKLOCKTIMEVERIFY",0xb2:"OP_CHECKSEQUENCEVERIFY",0xd2:"OP_CHECKSHRINCS",0xd3:"OP_CHECKSHRINCSVERIFY",0xd4:"OP_CHECKSHRINCSADD"};
+function decodeScript(hex) {
+  const b = hex.match(/../g).map(x => parseInt(x, 16)); const out = []; let i = 0;
+  while (i < b.length) {
+    const op = b[i++]; let n = -1;
+    if (op >= 1 && op <= 75) n = op; else if (op === 0x4c) n = b[i++]; else if (op === 0x4d) { n = b[i] | b[i+1] << 8; i += 2; }
+    if (n >= 0) {
+      const d = hex.slice(i * 2, (i + n) * 2); i += n;
+      if (n === 49 && d.startsWith("00")) out.push({k:"shrincs", text:"<SHRINCS key " + short(d.slice(2)) + ">"});
+      else if (n === 32) out.push({k:"schnorr", text:"<Schnorr key " + short(d) + ">"});
+      else out.push({k:"data", text:"<" + (n <= 4 ? "int " + parseInt(d.match(/../g).reverse().join(""), 16) : n + " bytes") + ">"});
+    } else if (op >= 0x51 && op <= 0x60) out.push({k:"op", text:"OP_" + (op - 0x50)});
+    else out.push({k:"op", text: OPS[op] || "0x" + op.toString(16)});
+  }
+  return out;
+}
+function witnessLabel(hex, script) {
+  const n = hex.length / 2;
+  if (n === 0) return "empty (this key did not sign)";
+  if (n === 64 || n === 65) return "Schnorr signature, " + n + " B";
+  if (n >= 400) return (n === 5777 ? "SHRINCS stateless signature" : "SHRINCS stateful signature") + ", " + n.toLocaleString() + " B";
+  return n + " B";
+}
+function leafName(script) {
+  const ops = decodeScript(script).map(x => x.text).join(" ");
+  const shr = (ops.match(/SHRINCS key/g) || []).length, sch = (ops.match(/Schnorr key/g) || []).length, csv = ops.includes("CHECKSEQUENCEVERIFY");
+  if (csv) return "exit: 2-of-3 user SHRINCS after the timelock";
+  if (shr === 3 && sch === 1) return "repay: 2-of-3 user SHRINCS + TSN Schnorr";
+  if (shr === 7) return "repay: 2-of-3 user + 3-of-4 party SHRINCS";
+  if (shr === 0 && sch === 1) return "liquidation: TSN Schnorr";
+  if (shr === 4) return "liquidation: 3-of-4 party SHRINCS";
+  return shr + " SHRINCS / " + sch + " Schnorr keys";
+}
+
+// ---- views ----
+async function home() {
+  const [height, blocks] = await Promise.all([t("/blocks/tip/height"), j("/blocks")]);
+  let demo = null; try { demo = await (await fetch("/results.json")).json(); } catch (_) {}
+  let h = `<h1>Post-quantum Bitcoin vault, live on a test chain</h1>
+  <p class="mut">A Surge-shaped vault locked in a P2MR output (BIP 360 draft) with SHRINCS hash-based signatures
+  (bip-checkshrincs draft). Experiment only: both are drafts and exist on no public Bitcoin network.
+  Node: <a href="https://github.com/punithbm/rbitcoin/tree/surge/pqnet-signet">punithbm/rbitcoin surge/pqnet-signet</a>.
+  Demo: <a href="https://github.com/punithbm/surge-pqnet">punithbm/surge-pqnet</a>.</p>
+  <div class="note">Tip height <b>${esc(height)}</b> · 30 s blocks · every block signed by one key (BIP325 challenge in the repo README).</div>`;
+  if (demo) h += demoTable(demo);
+  h += `<h2>Latest blocks</h2><table><tr><th>Height</th><th>Hash</th><th>Time</th><th class="num">Txs</th><th class="num">Weight</th></tr>` +
+    blocks.map(b => `<tr><td><a href="#/block/${b.id}">${b.height}</a></td><td class="mono">${short(b.id)}</td><td>${when(b.timestamp)}</td><td class="num">${b.tx_count}</td><td class="num">${b.weight.toLocaleString()}</td></tr>`).join("") + `</table>`;
+  app.innerHTML = h;
+}
+function demoTable(d) {
+  let h = "";
+  for (const run of d.runs) {
+    h += `<h2>Vault spends, ${run.stateful ? "stateful" : "stateless"} SHRINCS</h2>
+    <p class="mut">Vault address <a class="mono" href="#/address/${run.vault_address}">${esc(run.vault_address)}</a></p>
+    <table><tr><th>Leaf</th><th>Tx</th><th class="num">vbytes</th><th class="num">Witness B</th><th class="num">Fee sat</th></tr>` +
+    run.spends.filter(s => !s.label.startsWith("fund")).map(s => `<tr><td>${esc(s.label)}</td><td class="mono"><a href="#/tx/${s.txid}">${short(s.txid)}</a></td><td class="num">${s.vsize.toLocaleString()}</td><td class="num">${s.witness_bytes.toLocaleString()}</td><td class="num">${s.fee_sat.toLocaleString()}</td></tr>`).join("") +
+    `</table><table style="margin-top:10px"><tr><th>Refused as intended</th><th>Node's answer</th></tr>` +
+    run.negative.map(n => `<tr><td>${esc(n.case)}</td><td class="${n.allowed ? "bad" : "ok"}">${n.allowed ? "ACCEPTED (unexpected)" : esc(n.reason)}</td></tr>`).join("") + `</table>`;
+  }
+  return h;
+}
+async function block(id) {
+  if (/^\d+$/.test(id)) id = await t("/block-height/" + id);
+  const [b, txs] = await Promise.all([j("/block/" + id), j("/block/" + id + "/txs")]);
+  app.innerHTML = `<h1>Block ${b.height}</h1><table class="kv">
+   <tr><td>Hash</td><td class="mono">${b.id}</td></tr><tr><td>Previous</td><td class="mono"><a href="#/block/${b.previousblockhash}">${b.previousblockhash}</a></td></tr>
+   <tr><td>Time</td><td>${when(b.timestamp)}</td></tr><tr><td>Transactions</td><td>${b.tx_count}</td></tr><tr><td>Weight</td><td>${b.weight.toLocaleString()}</td></tr></table>
+   <h2>Transactions</h2><table><tr><th>Txid</th><th class="num">Inputs</th><th class="num">Outputs</th><th class="num">Fee sat</th></tr>` +
+   txs.map(x => `<tr><td class="mono"><a href="#/tx/${x.txid}">${x.txid}</a></td><td class="num">${x.vin.length}</td><td class="num">${x.vout.length}</td><td class="num">${x.fee}</td></tr>`).join("") + `</table>`;
+}
+async function tx(id) {
+  const x = await j("/tx/" + id);
+  const vsize = Math.ceil(x.weight / 4);
+  let h = `<h1>Transaction</h1><p class="mono">${x.txid}</p><table class="kv">
+   <tr><td>Status</td><td>${x.status.confirmed ? `confirmed in <a href="#/block/${x.status.block_hash}">block ${x.status.block_height}</a>` : "unconfirmed"}</td></tr>
+   <tr><td>Size</td><td>${vsize.toLocaleString()} vB · ${x.weight.toLocaleString()} WU</td></tr><tr><td>Fee</td><td>${x.fee} sat</td></tr></table>`;
+  x.vin.forEach((v, i) => {
+    h += `<h2>Input ${i}</h2>`;
+    if (v.is_coinbase) { h += `<p class="mut">Coinbase</p>`; return; }
+    h += `<table class="kv"><tr><td>Spends</td><td class="mono"><a href="#/tx/${v.txid}">${short(v.txid)}</a>:${v.vout}</td></tr>
+      <tr><td>From</td><td class="mono">${v.prevout && v.prevout.scriptpubkey_address ? `<a href="#/address/${v.prevout.scriptpubkey_address}">${v.prevout.scriptpubkey_address}</a>` : "?"} · ${v.prevout ? btc(v.prevout.value) : "?"} tBTC</td></tr></table>`;
+    const w = v.witness || [];
+    if (v.prevout && v.prevout.scriptpubkey.startsWith("5220") && w.length >= 2) {
+      const cb = w[w.length - 1], script = w[w.length - 2], items = w.slice(0, -2);
+      h += `<p><span class="pill">P2MR script path</span> <b>${esc(leafName(script))}</b></p>
+        <p class="mut">Leaf script (${script.length / 2} B)</p><pre>${decodeScript(script).map(o => esc(o.text)).join("\n")}</pre>
+        <p class="mut">Control block: ${cb.length / 2} B, ${(cb.length / 2 - 1) / 32} Merkle step(s), no internal key</p>
+        <table><tr><th>Witness item</th><th class="num">Bytes</th></tr>` +
+        items.map((it, k) => `<tr><td>${k}: ${esc(witnessLabel(it, script))}</td><td class="num">${(it.length / 2).toLocaleString()}</td></tr>`).join("") + `</table>`;
+    } else {
+      h += `<p class="mut">Witness items: ${w.map(it => (it.length / 2) + " B").join(", ") || "none"}</p>`;
+    }
+  });
+  h += `<h2>Outputs</h2><table><tr><th>#</th><th>Address</th><th class="num">tBTC</th></tr>` +
+    x.vout.map((o, i) => `<tr><td>${i}</td><td class="mono">${o.scriptpubkey_address ? `<a href="#/address/${o.scriptpubkey_address}">${o.scriptpubkey_address}</a>` : esc(o.scriptpubkey_asm || o.scriptpubkey)}</td><td class="num">${btc(o.value)}</td></tr>`).join("") + `</table>`;
+  app.innerHTML = h;
+}
+async function address(a) {
+  const [info, txs] = await Promise.all([j("/address/" + a), j("/address/" + a + "/txs")]);
+  const cs = info.chain_stats;
+  app.innerHTML = `<h1>Address</h1><p class="mono">${esc(a)}</p><table class="kv">
+   <tr><td>Received</td><td>${btc(cs.funded_txo_sum)} tBTC in ${cs.funded_txo_count} outputs</td></tr>
+   <tr><td>Spent</td><td>${btc(cs.spent_txo_sum)} tBTC from ${cs.spent_txo_count} outputs</td></tr></table>
+   <h2>Transactions</h2><table><tr><th>Txid</th><th>Block</th></tr>` +
+   txs.map(x => `<tr><td class="mono"><a href="#/tx/${x.txid}">${x.txid}</a></td><td>${x.status.confirmed ? x.status.block_height : "mempool"}</td></tr>`).join("") + `</table>`;
+}
+function go(e) {
+  e.preventDefault(); const q = document.getElementById("q").value.trim();
+  if (/^\d+$/.test(q)) location.hash = "#/block/" + q;
+  else if (/^tb1/.test(q)) location.hash = "#/address/" + q;
+  else if (/^0{6,}/.test(q)) location.hash = "#/block/" + q;
+  else location.hash = "#/tx/" + q;
+}
+async function route() {
+  const [, view, arg] = (location.hash || "#/").split("/");
+  app.innerHTML = "Loading…";
+  try {
+    if (view === "block") await block(arg); else if (view === "tx") await tx(arg); else if (view === "address") await address(arg); else await home();
+  } catch (err) { app.innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
+}
+addEventListener("hashchange", route); route();
+</script>
+</body>
+</html>
