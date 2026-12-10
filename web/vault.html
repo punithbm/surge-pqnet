@@ -120,7 +120,7 @@ function render() {
     ${(V.funding.value / 1e8).toFixed(2)} tBTC locked in ${txl(V.funding.txid)} · ${V.confirmations ? `<span class="ok">${V.confirmations} confirmation${V.confirmations === 1 ? "" : "s"}</span>` : "waiting for the next block"} · keys made in ${V.keygen_seconds} s</div>`;
   $("anatomy").innerHTML = anatomy();
   $("s1").querySelector("#open").style.display = "none";
-  ["s2", "s3"].forEach(s => $(s).classList.toggle("off", !!V.spend));
+  ["s2", "s3"].forEach(s => $(s).classList.remove("off"));   // stay readable after close; buttons disable themselves
   const tried = Object.fromEntries(V.cheats.map(c => [c.case, c]));
   $("cheats").innerHTML = Object.entries(CHEAT).map(([k, c]) => {
     const r = tried[k];
