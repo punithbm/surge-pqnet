@@ -10,7 +10,7 @@ creates inside each party's data volume.
 import json, os, sys
 
 N, NUMS = 4, "6a1bac977b8af761b330d1473dba1e5cfc75b3256a1ae900b78a369e175423f2"  # sha256("SURGE-NUMS")
-ESPLORA = "http://host.docker.internal/api"   # surge-pqnet Esplora, GET-only through Caddy on the host
+ESPLORA = "https://esplora.pqnet.internal:3443"   # surge-pqnet Esplora, read-only, TLS from the demo CA (esplora-tls.caddy)
 loan = sys.argv[sys.argv.index("--loan-pubkey") + 1] if "--loan-pubkey" in sys.argv else None
 os.makedirs("config", exist_ok=True)
 for i in range(N):

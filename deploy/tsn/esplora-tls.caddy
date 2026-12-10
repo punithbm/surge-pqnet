@@ -1,0 +1,8 @@
+# Esplora for the demo TSN parties, over TLS with a cert from the demo CA.
+# Reads only, the same data /api serves publicly on :80. Port 3443 is not open in the security group.
+https://esplora.pqnet.internal:3443 {
+	tls /etc/caddy/pqnet-tls/esplora.crt /etc/caddy/pqnet-tls/esplora.key
+	@write not method GET HEAD
+	respond @write "read-only" 405
+	reverse_proxy 127.0.0.1:3000
+}

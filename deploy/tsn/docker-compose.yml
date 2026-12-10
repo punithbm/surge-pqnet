@@ -10,9 +10,12 @@ services:
     ports: ["127.0.0.1:18080:8080"]   # leader API, box only
     volumes:
       - ./config/party0.json:/app/config.json:ro
+      - ./trust:/app/trust:ro
       - ./certs/p0:/app/certs:ro
       - tsn0-data:/app/data
-    extra_hosts: ["host.docker.internal:host-gateway"]
+    extra_hosts: ["esplora.pqnet.internal:host-gateway"]
+    # Trust the demo CA for the Esplora cert, on top of the system roots (Go reads SSL_CERT_DIR).
+    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust"]
     command: ["-index=0", "-config=/app/config.json"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -26,9 +29,12 @@ services:
     networks: {tsn: {ipv4_address: 172.20.0.11}}
     volumes:
       - ./config/party1.json:/app/config.json:ro
+      - ./trust:/app/trust:ro
       - ./certs/p1:/app/certs:ro
       - tsn1-data:/app/data
-    extra_hosts: ["host.docker.internal:host-gateway"]
+    extra_hosts: ["esplora.pqnet.internal:host-gateway"]
+    # Trust the demo CA for the Esplora cert, on top of the system roots (Go reads SSL_CERT_DIR).
+    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust"]
     command: ["-index=1", "-config=/app/config.json"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -42,9 +48,12 @@ services:
     networks: {tsn: {ipv4_address: 172.20.0.12}}
     volumes:
       - ./config/party2.json:/app/config.json:ro
+      - ./trust:/app/trust:ro
       - ./certs/p2:/app/certs:ro
       - tsn2-data:/app/data
-    extra_hosts: ["host.docker.internal:host-gateway"]
+    extra_hosts: ["esplora.pqnet.internal:host-gateway"]
+    # Trust the demo CA for the Esplora cert, on top of the system roots (Go reads SSL_CERT_DIR).
+    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust"]
     command: ["-index=2", "-config=/app/config.json"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -58,9 +67,12 @@ services:
     networks: {tsn: {ipv4_address: 172.20.0.13}}
     volumes:
       - ./config/party3.json:/app/config.json:ro
+      - ./trust:/app/trust:ro
       - ./certs/p3:/app/certs:ro
       - tsn3-data:/app/data
-    extra_hosts: ["host.docker.internal:host-gateway"]
+    extra_hosts: ["esplora.pqnet.internal:host-gateway"]
+    # Trust the demo CA for the Esplora cert, on top of the system roots (Go reads SSL_CERT_DIR).
+    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust"]
     command: ["-index=3", "-config=/app/config.json"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]

@@ -1,6 +1,8 @@
 {
 	admin off
 }
+# Optional sites added by deploy/tsn/setup.sh (internal TLS Esplora for the demo TSN). No match is fine.
+import /etc/caddy/tsn-*.caddy
 # Replace :80 with the domain once DNS points here; Caddy then gets a certificate itself.
 :80 {
 	header -Server

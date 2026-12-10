@@ -16,4 +16,13 @@ for i in $(seq 0 $((N - 1))); do
   cp ca/ca.crt $d/ca.crt
   chown -R 1000:1000 $d; chmod 700 $d; chmod 600 $d/party$i.key
 done
+# Esplora over TLS for the parties (the signer refuses plain-HTTP Esplora). Served by Caddy
+# on the host; the name resolves to the host gateway inside the containers.
+e=esplora; mkdir -p $e
+if [ ! -f $e/esplora.crt ]; then
+  openssl req -newkey rsa:2048 -noenc -keyout $e/esplora.key -out $tmp/e.csr -subj "/O=surge-pqnet/CN=esplora.pqnet.internal" 2>/dev/null
+  printf "keyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:esplora.pqnet.internal\n" > $tmp/e.ext
+  openssl x509 -req -in $tmp/e.csr -CA ca/ca.crt -CAkey ca/ca.key -CAcreateserial -out $e/esplora.crt -days 825 -sha256 -extfile $tmp/e.ext 2>/dev/null
+fi
+mkdir -p trust && cp ca/ca.crt trust/pqnet-ca.crt && chmod 755 trust && chmod 644 trust/pqnet-ca.crt
 echo "certs ok"
