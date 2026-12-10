@@ -6,9 +6,12 @@
   POST /pg/vault/<id>/cheat {case}    case: repay_one_user liq_two_parties exit_early -> job (never broadcast)
   GET  /pg/job/<id>
 
-Listens on 127.0.0.1; Caddy forwards /pg/*. The Schnorr keys stand in for the
-cb-mpc quorum keys: both sign the same BIP342 message, so the chain sees the same thing.
-Env: PG_DIR, ESPLORA, FAUCET (http://127.0.0.1:8090), RB_CLI, RB_DATADIR, PORT (8091).
+Listens on 127.0.0.1; Caddy forwards /pg/*. With TSN_URL, TSN_KEYID and TSN_PUBKEY set,
+new vaults use the demo cb-mpc cluster's Schnorr key in both Schnorr leaves and those
+leaves are signed by the cluster (validation type pqnet_p2mr_spend). Without them, or for
+vaults made before, local Schnorr keys stand in; the chain sees the same kind of signature.
+Env: PG_DIR, ESPLORA, FAUCET (http://127.0.0.1:8090), RB_CLI, RB_DATADIR, PORT (8091),
+TSN_URL (http://127.0.0.1:18080), TSN_KEYID, TSN_PUBKEY (x-only hex).
 """
 import importlib.util, json, os, queue, re, secrets, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +29,8 @@ CLI = [os.environ.get("RB_CLI", "rbitcoin-cli"), "--datadir", os.environ.get("RB
 CTX, DEPTH, CSV_BLOCKS, FEERATE = b"bitcoin/tapscript", 8, 10, 2
 USERS, RP, LP = ["u0", "u1", "u2"], ["r0", "r1", "r2", "r3"], ["l0", "l1", "l2", "l3"]
 OP_NUMEQUALVERIFY = 0x9d
+TSN = {"url": os.environ.get("TSN_URL", ""), "keyid": os.environ.get("TSN_KEYID", ""), "pub": os.environ.get("TSN_PUBKEY", "")}
+TSN_ON = all(TSN.values())
 LIMITS = {"ip": (10, 3600), "all": (60, 3600)}
 seen = {}; jobs = {}; work = queue.Queue(); vlock = threading.Lock()
 MAX_QUEUE = 20; busy = set(); jlock = threading.Lock(); rlock = threading.Lock()   # one queued or running job per vault
@@ -46,11 +51,13 @@ def k_of_n(v, names, k, verify):
     s = push(shrincs_key(spk_of(v, names[0]))) + bytes([OP_CHECKSHRINCS])
     for n in names[1:]: s += push(shrincs_key(spk_of(v, n))) + bytes([OP_CHECKSHRINCSADD])
     return s + push_int(k) + bytes([OP_NUMEQUALVERIFY if verify else OP_NUMEQUAL])
+def tsn_key(v, name):
+    return bytes.fromhex(v["tsn"]["pub"]) if v.get("tsn") else xonly(v[name])
 def leaves(v):
     u = k_of_n(v, USERS, 2, True)
-    return {"repay_mpc": u + push(xonly(v["tsn_repay"])) + bytes([OP_CHECKSIG]),
+    return {"repay_mpc": u + push(tsn_key(v, "tsn_repay")) + bytes([OP_CHECKSIG]),
             "repay_pq": u + k_of_n(v, RP, 3, False),
-            "liq_mpc": push(xonly(v["tsn_liq"])) + bytes([OP_CHECKSIG]),
+            "liq_mpc": push(tsn_key(v, "tsn_liq")) + bytes([OP_CHECKSIG]),
             "liq_pq": k_of_n(v, LP, 3, False),
             "exit": push_int(CSV_BLOCKS) + bytes([OP_CSV, OP_DROP]) + k_of_n(v, USERS, 2, False)}
 ORDER = ["repay_mpc", "repay_pq", "liq_mpc", "liq_pq", "exit"]
@@ -70,6 +77,29 @@ def sh_sign(v, n, msg, stateless):
     c = k["ctr"]; k["ctr"] = c + 1; vsave(v)                  # counter saved before signing
     return shr.shrincs_sign(msg, CTX, bytes.fromhex(k["sk"]), c, None)
 
+def tsn_sign(v, leaf, tx, msg):
+    """Asks the demo cb-mpc cluster for the Schnorr signature. Every party re-checks the
+    request against the pqnet chain before it signs."""
+    f = v["funding"]; L, root, paths, vspk = vtree(v)
+    sid = "pqnet-" + v["id"] + "-" + secrets.token_hex(6)
+    body = {"keyid": v["tsn"]["keyid"], "sessionid": sid, "message": msg.hex(), "validation_type": "pqnet_p2mr_spend",
+            "bitcoin_tx_hex": tx.ser(False).hex(),
+            "tx_object": {"leaf": leaf, "user_keys": [v["keys"][n]["pk"] for n in USERS],
+                          "repay_party_keys": [v["keys"][n]["pk"] for n in RP], "liq_party_keys": [v["keys"][n]["pk"] for n in LP],
+                          "exit_blocks": CSV_BLOCKS, "input_index": 0, "prevouts": [{"value": f["value"], "script_pubkey": vspk.hex()}]}}
+    req = urllib.request.Request(TSN["url"] + "/api/v1/signgen", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    try: urllib.request.urlopen(req, timeout=30).read()
+    except urllib.error.HTTPError as e: raise RuntimeError("signer refused: " + e.read().decode()[:300])
+    for _ in range(90):
+        time.sleep(1)
+        st = json.load(urllib.request.urlopen(f"{TSN['url']}/api/v1/signgen/status?sessionid={sid}", timeout=15))
+        if st.get("status") == "signing_completed":
+            sig = bytes.fromhex(st.get("bitcoin_bip340") or st["signature"])
+            if len(sig) != 64: raise RuntimeError("signer returned a %d-byte signature" % len(sig))
+            return sig
+        if st.get("status") == "signing_failed": raise RuntimeError("signer refused: " + str(st.get("error"))[:300])
+    raise RuntimeError("signer did not answer in 90 s")
+
 def multi(sign, names, signers): return [sign(n) if n in signers else b"" for n in reversed(names)]
 def witness_items(leaf, s, e, override=None):
     users = override or {"u0", "u2"}
@@ -88,6 +118,9 @@ def build(v, leaf, dest_spk, stateless, override=None):
     def sign(fake):
         h0, h3 = sighash_tapscript(tx, 0, spent, lh, 0x00), sighash_tapscript(tx, 0, spent, lh, 0x03)
         if fake: s, e = (lambda n: b"\x00" * sig_len(v, n, stateless)), (lambda n: b"\x00" * 64)
+        # A cheat never reaches the Schnorr check (it fails on the user or party count first), so it
+        # gets a dummy instead of asking the cluster to sign a transaction nobody will broadcast.
+        elif v.get("tsn"): s, e = (lambda n: sh_sign(v, n, h3, stateless)), (lambda n: b"\x00" * 64 if override is not None else tsn_sign(v, leaf, tx, h0))
         else: s, e = (lambda n: sh_sign(v, n, h3, stateless)), (lambda n: schnorr_sign(h0, v[n]))
         tx.vin[0].witness = witness_items(leaf, s, e, override) + [L[leaf], control_block(paths[leaf])]
     sign(True); fee = tx.vsize() * FEERATE + 2; tx.vout[0].value = f["value"] - fee
@@ -102,8 +135,9 @@ def faucet_address():
 
 # ---------- jobs ----------
 def job_open(ip):
-    v = {"id": secrets.token_hex(8), "created": int(time.time()), "keys": {}, "spend": None, "cheats": [],
-         "tsn_repay": secrets.randbelow(N - 1) + 1, "tsn_liq": secrets.randbelow(N - 1) + 1}
+    v = {"id": secrets.token_hex(8), "created": int(time.time()), "keys": {}, "spend": None, "cheats": []}
+    if TSN_ON: v["tsn"] = {"keyid": TSN["keyid"], "pub": TSN["pub"]}
+    else: v["tsn_repay"], v["tsn_liq"] = secrets.randbelow(N - 1) + 1, secrets.randbelow(N - 1) + 1
     t = time.time()
     for n in USERS + RP + LP:
         sk, pk = shr.shrincs_keygen(secrets.token_bytes(48), bytes([shr.FXMSS_SHAPE_UNBALANCED, DEPTH]))
@@ -158,7 +192,8 @@ def public(v):
     return {"id": v["id"], "address": v["address"], "funding": v["funding"], "keygen_seconds": v.get("keygen_seconds"),
             "leaves": [{"name": n, "who": WHO[n], "script_bytes": len(L[n]), "script": L[n].hex()} for n in ORDER],
             "confirmations": confirmations(v["funding"]["txid"]), "csv_blocks": CSV_BLOCKS,
-            "spend": v["spend"], "cheats": v["cheats"]}
+            "spend": v["spend"], "cheats": v["cheats"],
+            "signer": "cb-mpc, 3 of 4 parties" if v.get("tsn") else "local stand-in key"}
 
 def worker():
     while True:
