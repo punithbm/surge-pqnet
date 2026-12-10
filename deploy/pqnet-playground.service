@@ -5,6 +5,8 @@ After=pqnet-faucet.service
 User=pqnet
 WorkingDirectory=/home/pqnet/surge-pqnet
 Environment=PG_DIR=/home/pqnet/playground ESPLORA=http://127.0.0.1:3000 FAUCET=http://127.0.0.1:8090 RB_CLI=/home/pqnet/rbitcoin/target/release/rbitcoin-cli RB_DATADIR=/home/pqnet/pqnet-pub PORT=8091
+# TSN_URL, TSN_KEYID, TSN_PUBKEY of the demo cb-mpc cluster, written after its key generation (deploy/tsn/README.md)
+EnvironmentFile=-/etc/pqnet/tsn.env
 ExecStart=/usr/bin/python3 -I pq/playground.py
 Restart=always
 RestartSec=10
