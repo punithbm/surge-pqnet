@@ -22,18 +22,24 @@ FEERATE = 2                          # sat/vB
 STATEFUL = os.environ.get("STATEFUL") == "1"
 CTX = b"bitcoin/tapscript"
 KEYS = os.path.join(WORK, "keys.json")
+# V2 vault (docs/28): 2-of-3 user side, separate TSN keys for repay and liquidation,
+# no vaultId push, and no internal key at all because P2MR has no key path.
+USERS = ["u0", "u1", "u2"]
+REPAY_PARTIES = ["r0", "r1", "r2", "r3"]
+LIQ_PARTIES = ["l0", "l1", "l2", "l3"]
 
 # ---------- keys (throwaway demo keys, kept in WORK) ----------
 def load_keys():
     if os.path.exists(KEYS): return json.load(open(KEYS))
-    k = {"faucet": secrets.randbelow(N - 1) + 1, "tsn": secrets.randbelow(N - 1) + 1, "shrincs": {}}
-    for name in ["user", "p0", "p1", "p2", "p3"]:
+    k = {"faucet": secrets.randbelow(N - 1) + 1, "tsn_repay": secrets.randbelow(N - 1) + 1,
+         "tsn_liq": secrets.randbelow(N - 1) + 1, "shrincs": {}}
+    for name in USERS + REPAY_PARTIES + LIQ_PARTIES:
         sk, pk = shr.shrincs_keygen(secrets.token_bytes(48), bytes([shr.FXMSS_SHAPE_UNBALANCED, 16]))
         k["shrincs"][name] = {"sk": sk.hex(), "pk": pk.hex(), "ctr": 0}
     json.dump(k, open(KEYS, "w"), indent=1); os.chmod(KEYS, 0o600)
     return k
 K = load_keys()
-def spk_of(name): return bytes.fromhex(K["shrincs"][name]["pk"])
+def spk_of(name): return bytes.fromhex(K["shrincs"][name]["pk"])  # 48-byte SHRINCS key
 
 def shrincs_sig(name, msg):
     e = K["shrincs"][name]; sk = bytes.fromhex(e["sk"])
@@ -47,18 +53,18 @@ def shrincs_sig(name, msg):
     return sig
 
 # ---------- scripts ----------
-U = push(shrincs_key(spk_of("user")))
-TSN = push(xonly(K["tsn"]))
-def multi_3of4():
-    s = push(shrincs_key(spk_of("p0"))) + bytes([OP_CHECKSHRINCS])
-    for p in ["p1", "p2", "p3"]: s += push(shrincs_key(spk_of(p))) + bytes([OP_CHECKSHRINCSADD])
-    return s + push_int(3) + bytes([OP_NUMEQUAL])
+OP_NUMEQUALVERIFY = 0x9d
+def k_of_n(names, k, verify):
+    s = push(shrincs_key(spk_of(names[0]))) + bytes([OP_CHECKSHRINCS])
+    for n in names[1:]: s += push(shrincs_key(spk_of(n))) + bytes([OP_CHECKSHRINCSADD])
+    return s + push_int(k) + bytes([OP_NUMEQUALVERIFY if verify else OP_NUMEQUAL])
+USER_2OF3 = k_of_n(USERS, 2, True)
 LEAVES = [
-    ("repay_mpc", U + bytes([OP_CHECKSHRINCSVERIFY]) + TSN + bytes([OP_CHECKSIG])),
-    ("repay_pq",  U + bytes([OP_CHECKSHRINCSVERIFY]) + multi_3of4()),
-    ("liq_mpc",   TSN + bytes([OP_CHECKSIG])),
-    ("liq_pq",    multi_3of4()),
-    ("exit",      push_int(CSV_BLOCKS) + bytes([OP_CSV, OP_DROP]) + U + bytes([OP_CHECKSHRINCS])),
+    ("repay_mpc", USER_2OF3 + push(xonly(K["tsn_repay"])) + bytes([OP_CHECKSIG])),
+    ("repay_pq",  USER_2OF3 + k_of_n(REPAY_PARTIES, 3, False)),
+    ("liq_mpc",   push(xonly(K["tsn_liq"])) + bytes([OP_CHECKSIG])),
+    ("liq_pq",    k_of_n(LIQ_PARTIES, 3, False)),
+    ("exit",      push_int(CSV_BLOCKS) + bytes([OP_CSV, OP_DROP]) + k_of_n(USERS, 2, False)),
 ]
 VAULT_ROOT, VAULT_PATHS = build_tree([s for _, s in LEAVES])
 VAULT_SPK = p2mr_spk(VAULT_ROOT)
@@ -67,17 +73,21 @@ FAUCET_ROOT, FAUCET_PATHS = build_tree([FAUCET_LEAF])
 FAUCET_SPK = p2mr_spk(FAUCET_ROOT)
 
 # ---------- witness builders: given the two sighashes, return the stack items ----------
-def w_repay_mpc(h0, h3): return [schnorr_sign(h0, K["tsn"]), shrincs_sig("user", h3)]
-def w_multi(h3, signers):
-    return [shrincs_sig(p, h3) if p in signers else b"" for p in ["p3", "p2", "p1", "p0"]]
-def w_repay_pq(h0, h3): return w_multi(h3, {"p0", "p1", "p2"}) + [shrincs_sig("user", h3)]
-def w_liq_mpc(h0, h3): return [schnorr_sign(h0, K["tsn"])]
-def w_liq_pq(h0, h3): return w_multi(h3, {"p0", "p1", "p3"})
-def w_exit(h0, h3): return [shrincs_sig("user", h3)]
+# A k-of-n block consumes its signatures top-down in key order, so they go on the stack
+# reversed. A key that does not sign gets an empty push, never a bad signature.
+def w_multi(h3, names, signers):
+    return [shrincs_sig(p, h3) if p in signers else b"" for p in reversed(names)]
+def w_user(h3, signers={"u0", "u2"}): return w_multi(h3, USERS, signers)
+def w_repay_mpc(h0, h3): return [schnorr_sign(h0, K["tsn_repay"])] + w_user(h3)
+def w_repay_pq(h0, h3): return w_multi(h3, REPAY_PARTIES, {"r0", "r1", "r2"}) + w_user(h3)
+def w_liq_mpc(h0, h3): return [schnorr_sign(h0, K["tsn_liq"])]
+def w_liq_pq(h0, h3): return w_multi(h3, LIQ_PARTIES, {"l0", "l1", "l3"})
+def w_exit(h0, h3): return w_user(h3, {"u1", "u2"})
 def w_faucet(h0, h3): return [schnorr_sign(h0, K["faucet"])]
 WITNESS = {"repay_mpc": w_repay_mpc, "repay_pq": w_repay_pq, "liq_mpc": w_liq_mpc, "liq_pq": w_liq_pq, "exit": w_exit}
 
 def sig_len(): return shr.SHRINCS_SF_SIGNATURE_SIZE_MAX if STATEFUL else shr.SHRINCS_SL_SIGNATURE_SIZE
+
 def spend_p2mr(prev_txid, prev_vout, prev_value, prev_spk, script, path, witness_fn, out_spk, sequence=0xfffffffd, label=""):
     """One-input one-output spend through a P2MR leaf. Signs twice only for the fee: first with
     placeholder sizes computed from the known signature lengths, then for real."""
@@ -141,10 +151,15 @@ def main():
             ok, why = accept(raw_early)
             results["negative"].append({"case": "exit before the timelock", "allowed": ok, "reason": why})
             mine(CSV_BLOCKS)
+        if name == "repay_mpc":
+            _, raw_one, _ = spend_p2mr(vtxid, vout, value, VAULT_SPK, script, VAULT_PATHS[i],
+                                       lambda h0, h3: [schnorr_sign(h0, K["tsn_repay"])] + w_user(h3, {"u0"}), FAUCET_SPK, seq, "repay 1-of-3 user")
+            ok, why = accept(raw_one)
+            results["negative"].append({"case": "repay with 1 of 3 user signatures", "allowed": ok, "reason": why})
         if name == "liq_pq":
             # negative: two of four parties only
             _, raw_two, _ = spend_p2mr(vtxid, vout, value, VAULT_SPK, script, VAULT_PATHS[i],
-                                       lambda h0, h3: w_multi(h3, {"p0", "p1"}), FAUCET_SPK, seq, "liq_pq 2-of-4")
+                                       lambda h0, h3: w_multi(h3, LIQ_PARTIES, {"l0", "l1"}), FAUCET_SPK, seq, "liq_pq 2-of-4")
             ok, why = accept(raw_two)
             results["negative"].append({"case": "liquidation with 2 of 4 party signatures", "allowed": ok, "reason": why})
         tx, raw, info = spend_p2mr(vtxid, vout, value, VAULT_SPK, script, VAULT_PATHS[i], WITNESS[name], FAUCET_SPK, seq, name)
