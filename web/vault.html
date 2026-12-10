@@ -131,7 +131,7 @@ function render() {
       <div class="mono muted" style="margin-top:6px">${esc(r.reason || r.what)}</div></div>` : ""}</button>`;
   }).join("");
   $("leaves").innerHTML = V.leaves.map(l => {
-    const m = LEAF[l.name], wait = l.name === "exit" && V.confirmations < V.csv_blocks;
+    const m = LEAF[l.name], wait = !V.spend && l.name === "exit" && V.confirmations < V.csv_blocks;
     return `<button class="choice ${V.spend && V.spend.leaf === l.name ? "picked" : ""}" ${V.spend || wait ? "disabled" : ""} onclick="spend('${l.name}')"><b>${m.title}</b><span class="muted">${m.text}</span>
       ${wait ? `<div class="pill" style="margin-top:8px">Opens in ${V.csv_blocks - V.confirmations} block${V.csv_blocks - V.confirmations === 1 ? "" : "s"}</div>` : ""}</button>`;
   }).join("");
