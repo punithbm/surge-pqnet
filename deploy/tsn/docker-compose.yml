@@ -1,0 +1,76 @@
+# surge-pqnet demo TSN: four cb-mpc signer parties, 3-of-4, on one box.
+# Image built from surge-signer feat/pqnet-p2mr-spend (see README). Separate key
+# generation; shares nothing with the testnet or mainnet clusters.
+services:
+  party0:
+    image: pqnet-signer:${SIGNER_TAG}
+    container_name: pqnet-tsn0
+    hostname: party0
+    networks: {tsn: {ipv4_address: 172.20.0.10}}
+    ports: ["127.0.0.1:18080:8080"]   # leader API, box only
+    volumes:
+      - ./config/party0.json:/app/config.json:ro
+      - ./certs/p0:/app/certs:ro
+      - tsn0-data:/app/data
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    command: ["-index=0", "-config=/app/config.json"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 512
+
+  party1:
+    image: pqnet-signer:${SIGNER_TAG}
+    container_name: pqnet-tsn1
+    hostname: party1
+    networks: {tsn: {ipv4_address: 172.20.0.11}}
+    volumes:
+      - ./config/party1.json:/app/config.json:ro
+      - ./certs/p1:/app/certs:ro
+      - tsn1-data:/app/data
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    command: ["-index=1", "-config=/app/config.json"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 512
+
+  party2:
+    image: pqnet-signer:${SIGNER_TAG}
+    container_name: pqnet-tsn2
+    hostname: party2
+    networks: {tsn: {ipv4_address: 172.20.0.12}}
+    volumes:
+      - ./config/party2.json:/app/config.json:ro
+      - ./certs/p2:/app/certs:ro
+      - tsn2-data:/app/data
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    command: ["-index=2", "-config=/app/config.json"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 512
+
+  party3:
+    image: pqnet-signer:${SIGNER_TAG}
+    container_name: pqnet-tsn3
+    hostname: party3
+    networks: {tsn: {ipv4_address: 172.20.0.13}}
+    volumes:
+      - ./config/party3.json:/app/config.json:ro
+      - ./certs/p3:/app/certs:ro
+      - tsn3-data:/app/data
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    command: ["-index=3", "-config=/app/config.json"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 512
+networks:
+  tsn:
+    ipam: {config: [{subnet: 172.20.0.0/24}]}
+volumes:
+  tsn0-data:
+  tsn1-data:
+  tsn2-data:
+  tsn3-data:
