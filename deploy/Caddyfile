@@ -1,0 +1,16 @@
+{
+	admin off
+}
+# Replace :80 with the domain once DNS points here; Caddy then gets a certificate itself.
+:80 {
+	header -Server
+	handle_path /api/* {
+		@write not method GET HEAD
+		respond @write "read-only" 405
+		reverse_proxy 127.0.0.1:3000
+	}
+	handle {
+		root * /srv/pqnet
+		file_server
+	}
+}
