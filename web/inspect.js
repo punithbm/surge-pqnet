@@ -169,7 +169,7 @@ function mountInspector(el, vault, opts = {}) {
     const k = sel, leaf = PQ_LEAF[k], nu = k === "exit" || k === "repay_mpc" || k === "repay_pq" ? pqUserKeys(vault.scripts[k], k) : 0;
     if (k === "root") return `<p class="insp-cat">Output</p><h3>The address is the Merkle root</h3>
       <p>A P2MR output is <code>OP_2 &lt;32-byte root&gt;</code> and nothing else. There is no internal key and no tweak, so there is no key path and no curve point on chain for a quantum computer to work on. The only way to spend is to reveal one leaf and prove it is under this root.</p>
-      <table class="kv">${opts.address ? `<tr><td>Address</td><td class="mono"><a href="/#/address/${pqEsc(opts.address)}">${pqEsc(opts.address)}</a></td></tr>` : ""}
+      <table class="kv">${opts.address ? `<tr><td>Address</td><td class="mono"><a href="/mempool/signet/address/${pqEsc(opts.address)}">${pqEsc(opts.address)}</a></td></tr>` : ""}
       <tr><td>scriptPubKey</td><td class="mono">${vault.spk}</td></tr>
       <tr><td>Rebuilt here</td><td>${verified === null ? "from the five scripts below" : verified ? `<span class="ok">Verified.</span> Your browser hashed these ${PQ_ORDER.length} scripts into one root, and it equals the vault address on chain. So these ${PQ_ORDER.length} scripts are the only ways to spend this vault.` : `<span class="bad">does not match the chain</span>`}</td></tr></table>`;
     if (!leaf) {

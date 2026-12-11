@@ -36,20 +36,22 @@
   </section>
   <section class="card" id="anatomy" style="display:none"></section>
 
-  <section class="card step off" id="s2">
-    <h2>2. Try to cheat<span class="tick" id="t2"></span></h2>
-    <p class="muted">Each attempt is signed for real and handed to the node to check (<code>testmempoolaccept</code>). Nothing is broadcast.</p>
-    <div class="grid" id="cheats"></div>
-    <div id="st2" style="margin-top:12px"></div>
-  </section>
-
   <section class="card step off" id="s3">
-    <h2>3. Close the loan<span class="tick" id="t3"></span></h2>
+    <h2>2. Close the loan<span class="tick" id="t3"></span></h2>
     <p class="muted">Pick how this loan ends. A vault closes once.</p>
     <label style="font-size:14px;display:block;margin:0 0 12px"><input type="checkbox" id="stateless"> Stateless SHRINCS signatures:
       5,777 bytes each and about 6 s to sign, with no counter to keep. Default is stateful: 548 bytes and up.</label>
     <div class="grid" id="leaves"></div>
     <div id="st3" style="margin-top:12px"></div>
+  </section>
+
+  <section class="card step off" id="s2">
+    <details>
+      <summary style="cursor:pointer;font-weight:600">Optional: try to cheat<span class="tick" id="t2"></span></summary>
+      <p class="muted">Sign a spend that breaks the rules and ask the node whether it would take it (<code>testmempoolaccept</code>). Nothing is broadcast.</p>
+      <div class="grid" id="cheats"></div>
+      <div id="st2" style="margin-top:12px"></div>
+    </details>
   </section>
 </main>
 <script src="/nav.js"></script>
@@ -75,7 +77,8 @@ const CHEAT = {
 let V = null;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const txl = t => `<a class="mono" href="/#/tx/${t}">${t.slice(0, 12)}…${t.slice(-6)}</a>`;
+const RBS = "/mempool/signet";   // rbitcoin.space on this chain
+const txl = t => `<a class="mono" href="${RBS}/tx/${t}">${t.slice(0, 12)}…${t.slice(-6)}</a>`;
 async function post(path, body) {
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
   const d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); return d;
@@ -111,7 +114,7 @@ async function showInspector() {
 }
 function render() {
   setTicks();
-  $("st1").innerHTML = `<div class="note">Vault <a class="mono" href="/#/address/${V.address}">${V.address}</a><br>
+  $("st1").innerHTML = `<div class="note">Vault <a class="mono" href="${RBS}/address/${V.address}">${V.address}</a><br>
     ${(V.funding.value / 1e8).toFixed(2)} tBTC locked in ${txl(V.funding.txid)} · ${V.confirmations ? `<span class="ok">${V.confirmations} confirmation${V.confirmations === 1 ? "" : "s"}</span>` : "waiting for the next block"} · keys made in ${V.keygen_seconds} s
     ${V.signer ? `<br>TSN key: <b>${esc(V.signer)}</b>` : ""}</div>`;
   showInspector();
@@ -136,7 +139,7 @@ function render() {
       <tr><td>Signatures</td><td class="r">${s.signatures.map(n => n ? n.toLocaleString() + " B" : "empty").join(" · ")}</td></tr>
       ${(s.leaf === "repay_mpc" || s.leaf === "liq_mpc") && V.signer ? `<tr><td>TSN signature from</td><td class="r">${esc(V.signer)}</td></tr>` : ""}
       <tr><td>Fee at 2 sat/vB</td><td class="r">${s.fee_sat.toLocaleString()} sat</td></tr><tr><td>Signing time</td><td class="r">${s.sign_seconds} s</td></tr></table></div>
-      <div class="row" style="margin-top:12px"><a class="btn dark" href="/#/tx/${s.txid}">See it in the explorer</a><button class="btn primary" onclick="location.href='/vault.html'">Open another vault</button></div>`;
+      <div class="row" style="margin-top:12px"><a class="btn dark" href="${RBS}/tx/${s.txid}">See it in the explorer</a><a class="btn" href="/#/tx/${s.txid}">Spend proof</a><button class="btn primary" onclick="location.href='/vault.html'">Open another vault</button></div>`;
   }
 }
 async function refresh() { V = await (await fetch("/pg/vault/" + V.id)).json(); render(); }

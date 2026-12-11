@@ -188,7 +188,7 @@ async function tx(id) {
   const known = demo ? demo.runs.flatMap(r => r.spends).find(s => s.txid === x.txid) : null;
   let card = "";
   let h = `<section class="card"><span class="pill">Transaction</span> ${x.status.confirmed ? `<span class="pill ok">Confirmed</span>` : `<span class="pill or">In mempool</span>`}
-    <p class="mono" style="margin:10px 0">${x.txid}</p><table class="kv">
+    <p class="mono" style="margin:10px 0">${x.txid} <a href="/mempool/signet/tx/${x.txid}" style="font-family:inherit;font-size:13px;margin-left:8px">Open in rbitcoin.space</a></p><table class="kv">
     <tr><td>Block</td><td>${x.status.confirmed ? `<a href="#/block/${x.status.block_hash}">${x.status.block_height.toLocaleString()}</a>, ${ago(x.status.block_time)}` : "not yet"}</td></tr>
     <tr><td>Features</td><td>${txFeatures(x)}</td></tr>
     <tr><td>Size</td><td>${vsize.toLocaleString()} vB · ${x.weight.toLocaleString()} WU</td></tr><tr><td>Fee</td><td>${x.fee.toLocaleString()} sat</td></tr>
@@ -264,7 +264,7 @@ async function address(a) {
   const [info, txs] = await Promise.all([j("/address/" + a), j("/address/" + a + "/txs")]);
   const cs = info.chain_stats, ms = info.mempool_stats || {funded_txo_sum: 0, spent_txo_sum: 0};
   const bal = cs.funded_txo_sum - cs.spent_txo_sum + ms.funded_txo_sum - ms.spent_txo_sum;
-  app.innerHTML = `<section class="card"><span class="pill">${a.startsWith("tb1z") ? "P2MR address" : "Address"}</span><p class="mono" style="margin:10px 0">${esc(a)}</p>
+  app.innerHTML = `<section class="card"><span class="pill">${a.startsWith("tb1z") ? "P2MR address" : "Address"}</span><p class="mono" style="margin:10px 0">${esc(a)} <a href="/mempool/signet/address/${esc(a)}" style="font-family:inherit;font-size:13px;margin-left:8px">Open in rbitcoin.space</a></p>
     <div class="stats"><div class="stat"><b>${btc(bal)}</b><span>tBTC balance</span></div><div class="stat"><b>${btc(cs.funded_txo_sum)}</b><span>received</span></div>
     <div class="stat"><b>${cs.funded_txo_count}</b><span>outputs received</span></div></div></section>
     <section class="card"><h2>Transactions</h2><table><tr><th>Txid</th><th class="r">Block</th></tr>` +
