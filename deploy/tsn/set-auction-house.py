@@ -14,7 +14,9 @@ def cast(*a):
                        capture_output=True, text=True, timeout=120)
     if r.returncode: raise SystemExit("cast " + a[0] + ": " + r.stderr.strip()[:300])
     return r.stdout.strip()
-q = lambda n: hex(n) if n else "0x"          # RLP integer: minimal big-endian, zero is empty
+def q(n):                                    # RLP integer: minimal big-endian, whole bytes, zero is empty
+    h = format(n, "x") if n else ""
+    return "0x" + ("0" if len(h) % 2 else "") + h
 
 vm, ah, tsn, chain = A["vault_manager"], A["auction_house"], A["tsn_admin"], A["chain_id"]
 current = cast("call", vm, "auctionHouse()(address)", "--rpc-url", RPC)
