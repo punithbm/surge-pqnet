@@ -7,10 +7,9 @@ const SITE = {
     ["/vault.html", "Vault playground"],
     ["/#/faucet", "Faucet"],
     ["/mempool/signet/", "Mempool"],
-    ["https://github.com/punithbm/surge-pqnet", "GitHub"],
   ],
   footer: `Experiment. P2MR (BIP 360) and SHRINCS are draft proposals, running on our own test chain,
-    not Bitcoin mainnet or signet. Node: <a href="https://github.com/punithbm/rbitcoin/tree/surge/pqnet-signet">rbitcoin fork</a>,
+    not Bitcoin mainnet or signet. Node: an rbitcoin fork,
     built on rbitcoin's P2MR and SHRINCS draft work.`,
 };
 (function () {

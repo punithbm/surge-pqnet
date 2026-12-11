@@ -72,8 +72,7 @@ async function home() {
     <p>One P2MR output (BIP 360 draft) per loan, with five ways to spend it. The signers can use today's threshold Schnorr key
     or SHRINCS hash-based keys (draft). A real node checks every block and spend. In the playground, Repay and Liquidate are
     co-signed live by a 4-party cb-mpc signer cluster, and every party re-checks the vault on chain before it signs.</p>
-    <div class="row"><a class="btn primary" href="/vault.html">Open a vault</a><a class="btn" href="#/faucet">Get test coins</a>
-      <a class="btn" href="https://github.com/punithbm/surge-pqnet#the-chain">Run your own node</a></div>
+    <div class="row"><a class="btn primary" href="/vault.html">Open a vault</a><a class="btn" href="#/faucet">Get test coins</a></div>
     <div class="stats">
       <div class="stat"><b>${Number(height).toLocaleString()}</b><span>blocks</span></div>
       <div class="stat"><b>30 s</b><span>block time</span></div>
@@ -118,7 +117,7 @@ async function recentSpends(blocks) {
 }
 function faucetCard() {
   return `<section class="card" id="faucet"><h2>Faucet</h2><p class="muted">0.01 tBTC per request, once per address per hour.
-    Any tb1 address works; the <a href="https://github.com/punithbm/surge-pqnet#wallet">CLI wallet</a> gives you a P2MR one.</p>
+    Any tb1 address works; a P2MR one starts with tb1z.</p>
     <form class="row" onsubmit="faucet(event)"><input class="input" id="fa" placeholder="tb1z…"><button class="btn primary">Send me 0.01 tBTC</button></form>
     <p id="fres" class="mono" style="margin:10px 0 0"></p></section>`;
 }
