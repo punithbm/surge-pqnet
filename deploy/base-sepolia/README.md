@@ -1,13 +1,13 @@
 # Base Sepolia contracts for the demo TSN
 
 `DeployPQNet.s.sol` deploys mock USDC, a mock oracle, one fixed-rate market, LiquidityPoolV3 and
-VaultManager behind ERC1967 proxies, PositionNFT and AuctionHouse, in the order of
-`test/VMBase.t.sol`. The demo cluster's ECDSA address is admin of VaultManager, LiquidityPool and
+VaultManager behind ERC1967 proxies, PositionNFT and AuctionHouse, in the order
+of the contracts' own test setup. The demo cluster's ECDSA address is admin of VaultManager, LiquidityPool and
 AuctionHouse. The deployer keeps proxy ownership and the oracle (its `setPrice` is open to anyone).
 
-Dry run passes against surge-lending-contracts `5a32de6` (13.6M gas).
+Dry run passes against Surge's loan contracts (13.6M gas).
 
-1. Checkout surge-lending-contracts at `5a32de6`, copy this file to `script/`.
+1. In a checkout of Surge's loan contracts, copy this file to `script/`.
 2. Deployer: a fresh key in an encrypted Foundry keystore on the laptop (`~/.foundry/keystores/pqnet-deployer`,
    password file beside it, 0600), funded with Base Sepolia ETH. The pqnet box needs no access to the
    private contracts repo: adding a deploy key alerts the org.

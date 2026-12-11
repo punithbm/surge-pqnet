@@ -28,9 +28,9 @@ version 0xc2, SHRINCS keys through OP_CHECKSIG); this one runs rbitcoin's draft 
 
 ## The vault
 
-The tree follows the next Surge vault version (V2): 2-of-3 on the user side,
-separate TSN keys for repay and liquidation, and no `vaultId` push. P2MR has
-no key path, so there is no internal key and no NUMS point.
+The demo vault has a user side (one key, or 2-of-3 in the reference run) and
+separate TSN keys for repay and liquidation. P2MR has no key path, so there is
+no internal key and no NUMS point.
 
 | Leaf | Script | Signed by |
 |---|---|---|

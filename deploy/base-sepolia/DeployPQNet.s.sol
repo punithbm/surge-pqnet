@@ -2,8 +2,8 @@
 pragma solidity ^0.8.20;
 
 // Base Sepolia contracts for the surge-pqnet demo TSN. Not a release script.
-// Copied into a surge-lending-contracts checkout at 5a32de6 (see README.md) and run there.
-// Same sequence as test/VMBase.t.sol: mock USDC and oracle, one fixed-rate market,
+// Copied into a checkout of Surge's loan contracts (see README.md) and run there.
+// Same sequence as the contracts' test setup: mock USDC and oracle, one fixed-rate market,
 // pool and VaultManager behind ERC1967 proxies, PositionNFT, AuctionHouse.
 //
 // Env:
