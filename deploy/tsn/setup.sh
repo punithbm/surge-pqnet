@@ -7,6 +7,7 @@ T=/opt/pqnet-tsn; S=/opt/pqnet-deploy/deploy/tsn
 install -d -m 750 $T
 install -m 644 $S/docker-compose.yml $S/esplora-tls.caddy $T/
 install -m 755 $S/gen-certs.sh $S/make-configs.py $T/
+install -m 644 $S/../base-sepolia/addresses.json $T/
 cd $T && bash gen-certs.sh && python3 make-configs.py "$@"
 install -d -o root -g caddy -m 750 /etc/caddy/pqnet-tls
 install -o root -g caddy -m 640 esplora/esplora.crt esplora/esplora.key /etc/caddy/pqnet-tls/

@@ -11,6 +11,7 @@ services:
     volumes:
       - ./config/party0.json:/app/config.json:ro
       - ./trust:/app/trust:ro
+      - ./config/chain-config.json:/app/chain-config.json:ro
       - ./certs/p0:/app/certs:ro
       - tsn0-data:/app/data
     extra_hosts: ["esplora.pqnet.internal:host-gateway"]
@@ -31,6 +32,7 @@ services:
     volumes:
       - ./config/party1.json:/app/config.json:ro
       - ./trust:/app/trust:ro
+      - ./config/chain-config.json:/app/chain-config.json:ro
       - ./certs/p1:/app/certs:ro
       - tsn1-data:/app/data
     extra_hosts: ["esplora.pqnet.internal:host-gateway"]
@@ -51,6 +53,7 @@ services:
     volumes:
       - ./config/party2.json:/app/config.json:ro
       - ./trust:/app/trust:ro
+      - ./config/chain-config.json:/app/chain-config.json:ro
       - ./certs/p2:/app/certs:ro
       - tsn2-data:/app/data
     extra_hosts: ["esplora.pqnet.internal:host-gateway"]
@@ -71,6 +74,7 @@ services:
     volumes:
       - ./config/party3.json:/app/config.json:ro
       - ./trust:/app/trust:ro
+      - ./config/chain-config.json:/app/chain-config.json:ro
       - ./certs/p3:/app/certs:ro
       - tsn3-data:/app/data
     extra_hosts: ["esplora.pqnet.internal:host-gateway"]

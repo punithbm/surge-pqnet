@@ -31,4 +31,19 @@ for i in range(N):
         "pqnet": {"enabled": True, "esplora_url": ESPLORA},
     }
     with open(f"config/party{i}.json", "w") as f: json.dump(c, f, indent=1)
+
+# chain-config.json: only the Base Sepolia demo contracts (deploy/base-sepolia/addresses.json).
+# Without the file the signer falls back to built-in networks; with no addresses it enables none,
+# and every EVM request is refused.
+nets = []
+if os.path.exists("addresses.json"):
+    a = json.load(open("addresses.json"))
+    row = lambda name, typ, addr, **kw: {"name": name, "address": addr, "network": "testnet", "type": typ, "enabled": True, **kw}
+    nets = [{"chain_id": a["chain_id"], "name": "base-sepolia", "display_name": "Base Sepolia", "rpc_urls": ["https://sepolia.base.org"],
+             "explorer": "https://sepolia.basescan.org", "native": "ETH", "enabled": True,
+             "contracts": [row("VaultManager", "vault", a["vault_manager"]), row("LiquidityPool", "liquidity_pool", a["liquidity_pool"]),
+                           row("PositionNFT", "nft", a["position_nft"], deployed_block=a["deployed_block"]),
+                           row("Oracle", "oracle", a["oracle"]), row("AuctionHouse", "auction_house", a["auction_house"])]}]
+with open("config/chain-config.json", "w") as f: json.dump({"networks": nets}, f, indent=1)
+print("chain-config:", "Base Sepolia demo contracts" if nets else "no networks")
 print("wrote", N, "configs,", "loan key set" if loan else "create_loan disabled (key generation)")
