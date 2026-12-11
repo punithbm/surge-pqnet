@@ -61,8 +61,8 @@ def leaves(v):
             "liq_pq": k_of_n(v, LP, 3, False),
             "exit": push_int(CSV_BLOCKS) + bytes([OP_CSV, OP_DROP]) + k_of_n(v, USERS, 2, False)}
 ORDER = ["repay_mpc", "repay_pq", "liq_mpc", "liq_pq", "exit"]
-WHO = {"repay_mpc": "2 of 3 user keys + TSN key (cb-mpc today)", "repay_pq": "2 of 3 user keys + 3 of 4 signer parties",
-       "liq_mpc": "TSN key alone (cb-mpc today)", "liq_pq": "3 of 4 signer parties", "exit": f"2 of 3 user keys after {CSV_BLOCKS} blocks"}
+WHO = {"repay_mpc": "2 of 3 user keys + TSN key (cb-mpc today)", "repay_pq": "2 of 3 user keys + TSN (3 of 4 SHRINCS keys)",
+       "liq_mpc": "TSN key alone (cb-mpc today)", "liq_pq": "TSN (3 of 4 SHRINCS keys)", "exit": f"2 of 3 user keys after {CSV_BLOCKS} blocks"}
 def vtree(v):
     L = leaves(v); root, paths = build_tree([L[n] for n in ORDER])
     return L, root, {n: paths[i] for i, n in enumerate(ORDER)}, p2mr_spk(root)

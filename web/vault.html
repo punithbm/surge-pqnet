@@ -57,14 +57,14 @@
 // Copy for the leaves and cheat attempts lives here; edit it in one place.
 const LEAF = {
   repay_mpc: {title: "Repay", kind: "mpc", short: "2 of 3 user + TSN", text: "The borrower repaid. Two of the user's three keys and the signer network's cb-mpc key sign."},
-  repay_pq:  {title: "Repay, post-quantum", kind: "pq", short: "2 of 3 user + 3 of 4 signers", text: "Same, but the signer network answers with three of four SHRINCS signatures."},
+  repay_pq:  {title: "Repay, post-quantum", kind: "pq", short: "2 of 3 user + TSN, 3 of 4 SHRINCS", text: "Same, but the signer network answers with three of four SHRINCS signatures."},
   liq_mpc:   {title: "Liquidate", kind: "mpc", short: "TSN key", text: "The loan went under. The signer network alone sweeps the vault with its cb-mpc key."},
-  liq_pq:    {title: "Liquidate, post-quantum", kind: "pq", short: "3 of 4 signers", text: "Same sweep, signed by three of four signer parties with SHRINCS."},
+  liq_pq:    {title: "Liquidate, post-quantum", kind: "pq", short: "TSN, 3 of 4 SHRINCS", text: "Same sweep, signed by three of four signer parties with SHRINCS."},
   exit:      {title: "User exit", kind: "pq", short: "2 of 3 user, after 10 blocks", text: "The signer network is gone. After the timelock the user takes the BTC back alone."},
 };
 const CHEAT = {
   repay_one_user:  {title: "Repay with one user key", text: "The rule is 2 of 3."},
-  liq_two_parties: {title: "Liquidate with two signers", text: "The rule is 3 of 4."},
+  liq_two_parties: {title: "Liquidate with two TSN keys", text: "The rule is 3 of 4."},
   exit_early:      {title: "Exit before the timelock", text: "The rule is 10 blocks."},
 };
 let V = null;

@@ -45,9 +45,9 @@ function leafInfo(script) {
   const shr = (ops.match(/SHRINCS key/g) || []).length, sch = (ops.match(/Schnorr key/g) || []).length;
   if (ops.includes("CHECKSEQUENCEVERIFY")) return ["exit", "User exit after the timelock", "2 of 3 user SHRINCS keys"];
   if (shr === 3 && sch === 1) return ["repay_mpc", "Repay", "2 of 3 user SHRINCS keys + TSN Schnorr key"];
-  if (shr === 7) return ["repay_pq", "Repay, post-quantum", "2 of 3 user + 3 of 4 signer SHRINCS keys"];
+  if (shr === 7) return ["repay_pq", "Repay, post-quantum", "2 of 3 user SHRINCS keys + TSN (3 of 4 SHRINCS keys)"];
   if (shr === 0 && sch === 1) return ["liq_mpc", "Liquidation", "TSN Schnorr key (cb-mpc)"];
-  if (shr === 4) return ["liq_pq", "Liquidation, post-quantum", "3 of 4 signer SHRINCS keys"];
+  if (shr === 4) return ["liq_pq", "Liquidation, post-quantum", "TSN (3 of 4 SHRINCS keys)"];
   return ["", "Script path", shr + " SHRINCS / " + sch + " Schnorr keys"];
 }
 function witnessLabel(hex) {
