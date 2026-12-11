@@ -1,6 +1,6 @@
 """surge-pqnet vault playground: open a V2-shaped P2MR vault and end it like a loan.
 
-  POST /pg/vault                      open a vault (fresh keys, 1 tBTC from the faucet)  -> job
+  POST /pg/vault                      open a vault (fresh keys, 0.01 tBTC from the faucet)  -> job
   GET  /pg/vault/<id>                 vault state
   POST /pg/vault/<id>/spend {leaf, stateless}   leaf: repay_mpc repay_pq liq_mpc liq_pq exit -> job
   POST /pg/vault/<id>/cheat {case}    case: repay_one_user liq_two_parties exit_early -> job (never broadcast)
@@ -160,7 +160,7 @@ def job_open(ip):
     if TSN_ON: step("Taking the TSN's Schnorr key from the cb-mpc cluster (one key, held as shares by 4 parties)")
     step("Hashing the 5 leaf scripts into a Merkle root: that root is the P2MR address")
     L, root, paths, vspk = vtree(v); v["address"] = p2mr_address(root)
-    step("Sending 1 tBTC from the faucet to the vault address")
+    step("Sending 0.01 tBTC from the faucet to the vault address")
     req = urllib.request.Request(FAUCET, json.dumps({"address": v["address"]}).encode(),
                                  {"Content-Type": "application/json", "X-Forwarded-For": ip})
     try:

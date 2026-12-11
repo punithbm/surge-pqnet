@@ -3,7 +3,7 @@
 Listens on 127.0.0.1 only; Caddy forwards /faucet to it and sets X-Forwarded-For
 from the connection (incoming values are not trusted by Caddy's default).
 Env: FAUCET_KEYS (the demo's keys.json), ESPLORA (default http://127.0.0.1:3000),
-FAUCET_SAT (default 100000000 = 1 tBTC), PORT (default 8090).
+FAUCET_SAT (default 1000000 = 0.01 tBTC), PORT (default 8090).
 """
 import json, os, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,7 +12,7 @@ from btc import *
 
 K = json.load(open(os.environ["FAUCET_KEYS"]))
 es = Esplora(os.environ.get("ESPLORA", "http://127.0.0.1:3000"))
-AMOUNT = int(os.environ.get("FAUCET_SAT", "100000000"))
+AMOUNT = int(os.environ.get("FAUCET_SAT", "1000000"))
 LEAF = push(xonly(K["faucet"])) + bytes([OP_CHECKSIG])
 ROOT, PATHS = build_tree([LEAF]); SPK = p2mr_spk(ROOT); ADDR = p2mr_address(ROOT)
 LIMITS = {"address": (1, 3600), "ip": (10, 3600), "all": (120, 3600)}   # (count, seconds)

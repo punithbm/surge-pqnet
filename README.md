@@ -63,7 +63,7 @@ cargo build --release -p rbitcoin-node -p rbitcoin-cli
 ```bash
 git clone https://github.com/punithbm/surge-pqnet && cd surge-pqnet
 python3 -I pq/wallet.py init          # keys in ~/.pqnet-wallet.json
-python3 -I pq/wallet.py faucet        # 1 tBTC, confirms in about 30 s
+python3 -I pq/wallet.py faucet        # 0.01 tBTC, confirms in about 30 s
 python3 -I pq/wallet.py balance
 python3 -I pq/wallet.py send <tb1 address> 0.1               # SHRINCS leaf
 python3 -I pq/wallet.py send <tb1 address> 0.1 --schnorr     # Schnorr leaf

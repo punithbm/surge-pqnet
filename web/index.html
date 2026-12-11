@@ -96,9 +96,9 @@ async function home() {
   }
 }
 function faucetCard() {
-  return `<section class="card" id="faucet"><h2>Faucet</h2><p class="muted">1 tBTC per request, once per address per hour.
+  return `<section class="card" id="faucet"><h2>Faucet</h2><p class="muted">0.01 tBTC per request, once per address per hour.
     Any tb1 address works; the <a href="https://github.com/punithbm/surge-pqnet#wallet">CLI wallet</a> gives you a P2MR one.</p>
-    <form class="row" onsubmit="faucet(event)"><input class="input" id="fa" placeholder="tb1z…"><button class="btn primary">Send me 1 tBTC</button></form>
+    <form class="row" onsubmit="faucet(event)"><input class="input" id="fa" placeholder="tb1z…"><button class="btn primary">Send me 0.01 tBTC</button></form>
     <p id="fres" class="mono" style="margin:10px 0 0"></p></section>`;
 }
 function demoCard(d) {
