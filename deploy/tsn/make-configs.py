@@ -20,6 +20,8 @@ for i in range(N):
         "parties": [{"index": j, "address": f"172.20.0.1{j}:9000", "expected_cn": f"party-{j}.mpc.cluster.local",
                      "api_url": f"https://172.20.0.1{j}:8443"} for j in range(N)],
         "cluster": {"leader_party_index": 0, "enable_coordinator": True, "version": 1, "version_comment": "surge-pqnet demo TSN",
+                    # Every party pulls the roster from the leader; without it the health check stays degraded and keygen is refused.
+                    "membership": {"leader_api_url": "https://172.20.0.10:8443"},
                     "require_config_consensus": True, "config_consensus_mode": "enforce"},
         "tls": {"enabled": True, "https_addr": ":8443", "cert_path": f"/app/certs/party{i}.crt", "key_path": f"/app/certs/party{i}.key",
                 "client_ca_path": "/app/certs/ca.crt"},
