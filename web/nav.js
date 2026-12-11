@@ -6,6 +6,7 @@ const SITE = {
     ["/", "Explorer"],
     ["/vault.html", "Vault playground"],
     ["/#/faucet", "Faucet"],
+    ["/mempool/signet/", "Mempool"],
     ["https://github.com/punithbm/surge-pqnet", "GitHub"],
   ],
   footer: `Experiment. P2MR (BIP 360) and SHRINCS are draft proposals, running on our own test chain,

@@ -8,6 +8,26 @@ Experiment only. P2MR and OP_CHECKSHRINCS are drafts and exist on no public
 network. The node is a fork of rbitcoin (`punithbm/rbitcoin`, branch
 `surge/pqnet-signet`) that runs the drafts on a custom signet.
 
+## Try it
+
+- Vault playground: http://3.7.91.89/vault.html (open a vault, try to cheat, close it)
+- Explorer with the vault inspector and spend proofs: http://3.7.91.89/
+- Mempool-style explorer: http://3.7.91.89/mempool/signet/ ([rbitcoin.space](https://github.com/smolcars/rbitcoin-space)
+  with P2MR labels and tags, `punithbm/rbitcoin-space` branch `surge/pqnet-p2mr`)
+- Test coins: http://3.7.91.89/#/faucet
+
+What runs live: the node and a block-signing miner; a 4-party cb-mpc signer cluster (the
+production signer code, a fresh demo key) that re-checks each vault on chain before it
+co-signs the Schnorr leaves; Surge's loan contracts on Base Sepolia, administered by that
+cluster (`deploy/base-sepolia`). The SHRINCS keys of the post-quantum leaves are held by the
+playground, not by the signer parties.
+
+Not related to SHRINCSnet. That network runs the Bitcoin Core proposal's encoding (leaf
+version 0xc2, SHRINCS keys through OP_CHECKSIG); this one runs rbitcoin's draft opcodes
+(leaf version 0xc0, OP_CHECKSHRINCS at 0xd2 to 0xd4). Same idea, different bytes.
+
+## The vault
+
 The tree follows the next Surge vault version (V2): 2-of-3 on the user side,
 separate TSN keys for repay and liquidation, and no `vaultId` push. P2MR has
 no key path, so there is no internal key and no NUMS point.
