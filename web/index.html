@@ -70,7 +70,8 @@ async function home() {
     <span class="pill or">Experiment · draft BIPs</span>
     <h1 style="margin-top:12px">A Surge loan vault,<br>post-quantum.</h1>
     <p>One P2MR output (BIP 360 draft) per loan, with five ways to spend it. The signers can use today's threshold Schnorr key
-    or SHRINCS hash-based keys (draft). A real node checks every block and spend.</p>
+    or SHRINCS hash-based keys (draft). A real node checks every block and spend. In the playground, Repay and Liquidate are
+    co-signed live by a 4-party cb-mpc signer cluster, and every party re-checks the vault on chain before it signs.</p>
     <div class="row"><a class="btn primary" href="/vault.html">Open a vault</a><a class="btn" href="#/faucet">Get test coins</a>
       <a class="btn" href="https://github.com/punithbm/surge-pqnet#the-chain">Run your own node</a></div>
     <div class="stats">
@@ -82,11 +83,13 @@ async function home() {
   const ref = demo && demo.runs && demo.runs.find(r => r.stateful) || (demo && demo.runs && demo.runs[0]);
   if (ref) h += `<section class="card" id="inspect"></section>`;
   if (demo && demo.runs && demo.runs.length) h += demoCard(demo);
+  h += `<section class="card" id="spends"><h2>Latest vault spends</h2><p class="muted">Loading the last blocks…</p></section>`;
   h += faucetCard();
   h += `<section class="card"><h2>Latest blocks</h2><p class="muted">Every block is signed by the chain's one block-signing key (BIP325).</p>
     <table><tr><th>Height</th><th>Hash</th><th>Mined</th><th class="r">Txs</th><th class="r">Weight</th></tr>` +
     blocks.map(b => `<tr><td><a href="#/block/${b.id}">${b.height.toLocaleString()}</a></td><td class="mono">${short(b.id)}</td><td>${ago(b.timestamp)}</td><td class="r">${b.tx_count}</td><td class="r">${b.weight.toLocaleString()}</td></tr>`).join("") + `</table></section>`;
   app.innerHTML = h;
+  recentSpends(blocks).catch(() => { document.getElementById("spends").querySelector("p").textContent = "Could not read the last blocks."; });
   if (ref) {
     // Check the rebuilt root against the chain, not against results.json: read the output the reference spend consumed.
     let onchain = null;
@@ -94,6 +97,24 @@ async function home() {
     mountInspector(document.getElementById("inspect"), buildPQVault(ref.leaves), {address: ref.vault_address, onchainSpk: onchain, used: null,
       title: "Inside the vault"});
   }
+}
+// Every P2MR script-path spend in the last blocks: the last witness item is a control block starting c1.
+async function recentSpends(blocks) {
+  const lists = await Promise.all(blocks.slice(0, 15).map(b => j(`/block/${b.id}/txs`).then(txs => txs.map(x => ({...x, _b: b})))));
+  const rows = [];
+  for (const x of lists.flat()) {
+    const w = x.vin[0] && x.vin[0].witness;
+    if (!w || w.length < 2 || !/^c1/.test(w[w.length - 1])) continue;
+    const script = w[w.length - 2], items = w.slice(0, -2).filter(Boolean);
+    const [, title, who] = leafInfo(script);
+    const bytes = items.reduce((n, it) => n + it.length / 2, 0);
+    rows.push(`<tr><td>${ago(x._b.timestamp)}</td><td><a href="#/tx/${x.txid}">${esc(title)}</a><div class="muted" style="font-size:12px">${esc(who)}</div></td>
+      <td class="r">${items.length} sig${items.length === 1 ? "" : "s"}, ${bytes.toLocaleString()} B</td><td class="r">${Math.ceil(x.weight / 4).toLocaleString()} vB</td></tr>`);
+  }
+  document.getElementById("spends").innerHTML = `<h2>Latest vault spends</h2><p class="muted">Every vault closed in the last ${Math.min(15, blocks.length)} blocks: which leaf, who had to sign, and what it cost on chain.
+    Open a vault in the <a href="/vault.html">playground</a> to add one.</p>` + (rows.length
+    ? `<table><tr><th>When</th><th>Leaf</th><th class="r">Signatures</th><th class="r">Size</th></tr>${rows.join("")}</table>`
+    : `<p class="muted">None in the last ${Math.min(15, blocks.length)} blocks.</p>`);
 }
 function faucetCard() {
   return `<section class="card" id="faucet"><h2>Faucet</h2><p class="muted">0.01 tBTC per request, once per address per hour.
@@ -108,7 +129,8 @@ function demoCard(d) {
   const all = Object.values(by).flatMap(m => [m.sl, m.sf]).filter(Boolean), max = Math.max(...all.map(s => s.vsize));
   const cell = s => s ? `<a class="mono" href="#/tx/${s.txid}" title="${s.txid}">${s.vsize.toLocaleString()} vB</a><div class="muted" style="font-size:12px">${s.fee_sat.toLocaleString()} sat fee</div>` : "–";
   const bar = (s, cls) => s ? `<div class="bar ${cls}"><i style="width:${Math.max(1.5, 100 * s.vsize / max)}%"></i></div>` : "";
-  let h = `<section class="card"><h2>Reference run</h2><p class="muted">One vault per leaf, each spent on this chain twice: once with stateless
+  let h = `<section class="card"><h2>Reference run</h2><p class="muted">Recorded with the 2-of-3 user key vault; playground vaults now use one user key, which makes Repay about 165 vB smaller.
+    One vault per leaf, each spent on this chain twice: once with stateless
     SHRINCS signatures (5,777 bytes, no counter to keep) and once with stateful ones (548 bytes and up). Click a size to open the transaction.</p>
     <table class="ref"><tr><th>Leaf</th><th class="r">Stateless</th><th class="r">Stateful</th><th style="width:38%">Size, same scale</th><th class="r">Stateful saves</th></tr>` +
     VAULT_LEAVES.filter(([k]) => by[k]).map(([k, label]) => {
