@@ -29,7 +29,7 @@
 
   <section class="card step" id="s1">
     <h2>1. Open a vault<span class="tick" id="t1"></span></h2>
-    <p class="muted">Makes fresh keys (11 SHRINCS, plus 2 Schnorr keys standing in for the TSN's cb-mpc keys), builds the vault and funds it with 1 tBTC. About 15 s.</p>
+    <p class="muted">Makes fresh SHRINCS keys (1 for the user, 8 for the TSN's post-quantum leaves), takes the TSN's Schnorr key from the demo cb-mpc cluster, builds the vault and funds it with 1 tBTC. About 10 s.</p>
     <button class="btn primary" id="open" onclick="openVault()">Open a vault</button>
     <div id="st1" style="margin-top:12px"></div>
   </section>
@@ -55,15 +55,19 @@
 <script src="/inspect.js"></script>
 <script>
 // Copy for the leaves and cheat attempts lives here; edit it in one place.
+// One-key vaults (new) and 2-of-3 vaults (made before 11 Dec) read differently.
+const ONE = () => !V || V.users === 1;
 const LEAF = {
-  repay_mpc: {title: "Repay", kind: "mpc", short: "2 of 3 user + TSN", text: "The borrower repaid. Two of the user's three keys and the signer network's cb-mpc key sign."},
-  repay_pq:  {title: "Repay, post-quantum", kind: "pq", short: "2 of 3 user + TSN, 3 of 4 SHRINCS", text: "Same, but the signer network answers with three of four SHRINCS signatures."},
+  get repay_mpc() { return {title: "Repay", kind: "mpc", short: ONE() ? "user + TSN" : "2 of 3 user + TSN",
+    text: ONE() ? "The borrower repaid. The user's key and the signer network's cb-mpc key sign." : "The borrower repaid. Two of the user's three keys and the signer network's cb-mpc key sign."}; },
+  repay_pq:  {title: "Repay, post-quantum", kind: "pq", short: "user + TSN, 3 of 4 SHRINCS", text: "Same, but the signer network answers with three of four SHRINCS signatures."},
   liq_mpc:   {title: "Liquidate", kind: "mpc", short: "TSN key", text: "The loan went under. The signer network alone sweeps the vault with its cb-mpc key."},
   liq_pq:    {title: "Liquidate, post-quantum", kind: "pq", short: "TSN, 3 of 4 SHRINCS", text: "Same sweep, signed by three of four signer parties with SHRINCS."},
-  exit:      {title: "User exit", kind: "pq", short: "2 of 3 user, after 10 blocks", text: "The signer network is gone. After the timelock the user takes the BTC back alone."},
+  exit:      {title: "User exit", kind: "pq", short: "user, after 10 blocks", text: "The signer network is gone. After the timelock the user takes the BTC back alone."},
 };
 const CHEAT = {
   repay_one_user:  {title: "Repay with one user key", text: "The rule is 2 of 3."},
+  repay_no_user:   {title: "Repay without the user", text: "The TSN alone cannot repay: the user's key must sign."},
   liq_two_parties: {title: "Liquidate with two TSN keys", text: "The rule is 3 of 4."},
   exit_early:      {title: "Exit before the timelock", text: "The rule is 10 blocks."},
 };
@@ -108,7 +112,7 @@ function render() {
   $("s1").querySelector("#open").style.display = "none";
   ["s2", "s3"].forEach(s => $(s).classList.remove("off"));   // stay readable after close; buttons disable themselves
   const tried = Object.fromEntries(V.cheats.map(c => [c.case, c]));
-  $("cheats").innerHTML = Object.entries(CHEAT).map(([k, c]) => {
+  $("cheats").innerHTML = Object.entries(CHEAT).filter(([k]) => !V.cheat_cases || V.cheat_cases.includes(k)).map(([k, c]) => {
     const r = tried[k];
     return `<button class="choice ${r ? "tried" : ""}" ${r || V.spend ? "disabled" : ""} onclick="cheat('${k}')"><b>${c.title}</b><span class="muted">${c.text}</span>
       ${r ? `<div style="margin-top:8px"><span class="pill ${r.allowed ? "bad" : "ok"}">${r.allowed ? "Allowed" : "Rejected by the node"}</span>

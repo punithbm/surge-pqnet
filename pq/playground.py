@@ -28,6 +28,7 @@ FAUCET = os.environ.get("FAUCET", "http://127.0.0.1:8090")
 CLI = [os.environ.get("RB_CLI", "rbitcoin-cli"), "--datadir", os.environ.get("RB_DATADIR", ""), "--network", "signet"]
 CTX, DEPTH, CSV_BLOCKS, FEERATE = b"bitcoin/tapscript", 8, 10, 2
 USERS, RP, LP = ["u0", "u1", "u2"], ["r0", "r1", "r2", "r3"], ["l0", "l1", "l2", "l3"]
+NEW_USERS = ["u0"]   # new vaults: one user key, as Surge vaults are today. Older vaults keep 2 of 3.
 OP_NUMEQUALVERIFY = 0x9d
 TSN = {"url": os.environ.get("TSN_URL", ""), "keyid": os.environ.get("TSN_KEYID", ""), "pub": os.environ.get("TSN_PUBKEY", "")}
 TSN_ON = all(TSN.values())
@@ -47,6 +48,12 @@ def vload(vid):
 
 # ---------- scripts (same shape as pq/demo.py) ----------
 def spk_of(v, n): return bytes.fromhex(v["keys"][n]["pk"])
+def users(v): return [n for n in USERS if n in v["keys"]]
+def user_check(v, verify):
+    """The user's part of a leaf: one key on its own, or 2 of 3."""
+    u = users(v)
+    if len(u) == 1: return push(shrincs_key(spk_of(v, u[0]))) + bytes([OP_CHECKSHRINCSVERIFY if verify else OP_CHECKSHRINCS])
+    return k_of_n(v, u, 2, verify)
 def k_of_n(v, names, k, verify):
     s = push(shrincs_key(spk_of(v, names[0]))) + bytes([OP_CHECKSHRINCS])
     for n in names[1:]: s += push(shrincs_key(spk_of(v, n))) + bytes([OP_CHECKSHRINCSADD])
@@ -54,15 +61,17 @@ def k_of_n(v, names, k, verify):
 def tsn_key(v, name):
     return bytes.fromhex(v["tsn"]["pub"]) if v.get("tsn") else xonly(v[name])
 def leaves(v):
-    u = k_of_n(v, USERS, 2, True)
+    u = user_check(v, True)
     return {"repay_mpc": u + push(tsn_key(v, "tsn_repay")) + bytes([OP_CHECKSIG]),
             "repay_pq": u + k_of_n(v, RP, 3, False),
             "liq_mpc": push(tsn_key(v, "tsn_liq")) + bytes([OP_CHECKSIG]),
             "liq_pq": k_of_n(v, LP, 3, False),
-            "exit": push_int(CSV_BLOCKS) + bytes([OP_CSV, OP_DROP]) + k_of_n(v, USERS, 2, False)}
+            "exit": push_int(CSV_BLOCKS) + bytes([OP_CSV, OP_DROP]) + user_check(v, False)}
 ORDER = ["repay_mpc", "repay_pq", "liq_mpc", "liq_pq", "exit"]
-WHO = {"repay_mpc": "2 of 3 user keys + TSN key (cb-mpc today)", "repay_pq": "2 of 3 user keys + TSN (3 of 4 SHRINCS keys)",
-       "liq_mpc": "TSN key alone (cb-mpc today)", "liq_pq": "TSN (3 of 4 SHRINCS keys)", "exit": f"2 of 3 user keys after {CSV_BLOCKS} blocks"}
+def who(v):
+    u = "user key" if len(users(v)) == 1 else "2 of 3 user keys"
+    return {"repay_mpc": f"{u} + TSN key (cb-mpc today)", "repay_pq": f"{u} + TSN (3 of 4 SHRINCS keys)",
+            "liq_mpc": "TSN key alone (cb-mpc today)", "liq_pq": "TSN (3 of 4 SHRINCS keys)", "exit": f"{u} after {CSV_BLOCKS} blocks"}
 def vtree(v):
     L = leaves(v); root, paths = build_tree([L[n] for n in ORDER])
     return L, root, {n: paths[i] for i, n in enumerate(ORDER)}, p2mr_spk(root)
@@ -84,7 +93,7 @@ def tsn_sign(v, leaf, tx, msg):
     sid = "pqnet-" + v["id"] + "-" + secrets.token_hex(6)
     body = {"keyid": v["tsn"]["keyid"], "sessionid": sid, "message": msg.hex(), "validation_type": "pqnet_p2mr_spend",
             "bitcoin_tx_hex": tx.ser(False).hex(),
-            "tx_object": {"leaf": leaf, "user_keys": [v["keys"][n]["pk"] for n in USERS],
+            "tx_object": {"leaf": leaf, "user_keys": [v["keys"][n]["pk"] for n in users(v)],
                           "repay_party_keys": [v["keys"][n]["pk"] for n in RP], "liq_party_keys": [v["keys"][n]["pk"] for n in LP],
                           "exit_blocks": CSV_BLOCKS, "input_index": 0, "prevouts": [{"value": f["value"], "script_pubkey": vspk.hex()}]}}
     req = urllib.request.Request(TSN["url"] + "/api/v1/signgen", json.dumps(body).encode(), {"Content-Type": "application/json"})
@@ -101,13 +110,15 @@ def tsn_sign(v, leaf, tx, msg):
     raise RuntimeError("signer did not answer in 90 s")
 
 def multi(sign, names, signers): return [sign(n) if n in signers else b"" for n in reversed(names)]
-def witness_items(leaf, s, e, override=None):
-    users = override or {"u0", "u2"}
-    return {"repay_mpc": lambda: [e("tsn_repay")] + multi(s, USERS, users),
-            "repay_pq": lambda: multi(s, RP, {"r0", "r1", "r2"}) + multi(s, USERS, users),
+def witness_items(v, leaf, s, e, override=None):
+    u = users(v); one = len(u) == 1
+    pick = lambda default: override if override is not None else default
+    signers = pick(set(u) if one else {"u0", "u2"})
+    return {"repay_mpc": lambda: [e("tsn_repay")] + multi(s, u, signers),
+            "repay_pq": lambda: multi(s, RP, {"r0", "r1", "r2"}) + multi(s, u, signers),
             "liq_mpc": lambda: [e("tsn_liq")],
-            "liq_pq": lambda: multi(s, LP, override or {"l0", "l1", "l3"}),
-            "exit": lambda: multi(s, USERS, override or {"u1", "u2"})}[leaf]()
+            "liq_pq": lambda: multi(s, LP, pick({"l0", "l1", "l3"})),
+            "exit": lambda: multi(s, u, pick(set(u) if one else {"u1", "u2"}))}[leaf]()
 
 def build(v, leaf, dest_spk, stateless, override=None):
     L, root, paths, vspk = vtree(v)
@@ -122,7 +133,7 @@ def build(v, leaf, dest_spk, stateless, override=None):
         # gets a dummy instead of asking the cluster to sign a transaction nobody will broadcast.
         elif v.get("tsn"): s, e = (lambda n: sh_sign(v, n, h3, stateless)), (lambda n: b"\x00" * 64 if override is not None else tsn_sign(v, leaf, tx, h0))
         else: s, e = (lambda n: sh_sign(v, n, h3, stateless)), (lambda n: schnorr_sign(h0, v[n]))
-        tx.vin[0].witness = witness_items(leaf, s, e, override) + [L[leaf], control_block(paths[leaf])]
+        tx.vin[0].witness = witness_items(v, leaf, s, e, override) + [L[leaf], control_block(paths[leaf])]
     sign(True); fee = tx.vsize() * FEERATE + 2; tx.vout[0].value = f["value"] - fee
     t = time.time(); sign(False); took = time.time() - t
     items = tx.vin[0].witness[:-2]
@@ -139,7 +150,7 @@ def job_open(ip):
     if TSN_ON: v["tsn"] = {"keyid": TSN["keyid"], "pub": TSN["pub"]}
     else: v["tsn_repay"], v["tsn_liq"] = secrets.randbelow(N - 1) + 1, secrets.randbelow(N - 1) + 1
     t = time.time()
-    for n in USERS + RP + LP:
+    for n in NEW_USERS + RP + LP:
         sk, pk = shr.shrincs_keygen(secrets.token_bytes(48), bytes([shr.FXMSS_SHAPE_UNBALANCED, DEPTH]))
         v["keys"][n] = {"sk": sk.hex(), "pk": pk.hex(), "ctr": 0}
     v["keygen_seconds"] = round(time.time() - t, 1)
@@ -166,8 +177,11 @@ def job_spend(vid, leaf, stateless):
         return info
 
 CHEATS = {"repay_one_user": ("repay_mpc", {"u0"}, "repay signed by only 1 of the 3 user keys"),
+          "repay_no_user": ("repay_mpc", set(), "repay without the user's key"),
           "liq_two_parties": ("liq_pq", {"l0", "l1"}, "liquidation signed by only 2 of the 4 signer parties"),
           "exit_early": ("exit", None, f"exit before the {CSV_BLOCKS}-block timelock")}
+def cheats_for(v):
+    return [c for c in CHEATS if c != ("repay_one_user" if len(users(v)) == 1 else "repay_no_user")]
 def job_cheat(vid, case):
     with vlock:
         v = vload(vid)
@@ -190,7 +204,8 @@ def confirmations(txid):
 def public(v):
     L, root, paths, vspk = vtree(v)
     return {"id": v["id"], "address": v["address"], "funding": v["funding"], "keygen_seconds": v.get("keygen_seconds"),
-            "leaves": [{"name": n, "who": WHO[n], "script_bytes": len(L[n]), "script": L[n].hex()} for n in ORDER],
+            "users": len(users(v)), "cheat_cases": cheats_for(v),
+            "leaves": [{"name": n, "who": who(v)[n], "script_bytes": len(L[n]), "script": L[n].hex()} for n in ORDER],
             "confirmations": confirmations(v["funding"]["txid"]), "csv_blocks": CSV_BLOCKS,
             "spend": v["spend"], "cheats": v["cheats"],
             "signer": "cb-mpc, 3 of 4 parties" if v.get("tsn") else "local stand-in key"}
@@ -258,7 +273,7 @@ class H(BaseHTTPRequestHandler):
             if p[4] == "spend":
                 if b.get("leaf") not in ORDER: return self.reply(400, {"error": "leaf must be one of " + ", ".join(ORDER)})
                 return accepted(self, submit(job_spend, p[3], b["leaf"], bool(b.get("stateless")), vid=p[3]))
-            if b.get("case") not in CHEATS: return self.reply(400, {"error": "case must be one of " + ", ".join(CHEATS)})
+            if b.get("case") not in cheats_for(v): return self.reply(400, {"error": "case must be one of " + ", ".join(cheats_for(v))})
             if any(c["case"] == b["case"] for c in v["cheats"]): return self.reply(409, {"error": "already tried on this vault"})
             return accepted(self, submit(job_cheat, p[3], b["case"], vid=p[3]))
         self.reply(404, {"error": "not found"})

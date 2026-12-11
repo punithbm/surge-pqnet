@@ -43,9 +43,10 @@ const scriptHtml = hex => decodeScript(hex).map(o => `<span class="${o.c}">${esc
 function leafInfo(script) {
   const ops = decodeScript(script).map(x => x.t).join(" ");
   const shr = (ops.match(/SHRINCS key/g) || []).length, sch = (ops.match(/Schnorr key/g) || []).length;
-  if (ops.includes("CHECKSEQUENCEVERIFY")) return ["exit", "User exit after the timelock", "2 of 3 user SHRINCS keys"];
-  if (shr === 3 && sch === 1) return ["repay_mpc", "Repay", "2 of 3 user SHRINCS keys + TSN Schnorr key"];
-  if (shr === 7) return ["repay_pq", "Repay, post-quantum", "2 of 3 user SHRINCS keys + TSN (3 of 4 SHRINCS keys)"];
+  const U = n => n === 1 ? "User SHRINCS key" : "2 of 3 user SHRINCS keys";
+  if (ops.includes("CHECKSEQUENCEVERIFY")) return ["exit", "User exit after the timelock", U(shr)];
+  if ((shr === 1 || shr === 3) && sch === 1) return ["repay_mpc", "Repay", U(shr) + " + TSN Schnorr key"];
+  if (shr === 5 || shr === 7) return ["repay_pq", "Repay, post-quantum", U(shr - 4) + " + TSN (3 of 4 SHRINCS keys)"];
   if (shr === 0 && sch === 1) return ["liq_mpc", "Liquidation", "TSN Schnorr key (cb-mpc)"];
   if (shr === 4) return ["liq_pq", "Liquidation, post-quantum", "TSN (3 of 4 SHRINCS keys)"];
   return ["", "Script path", shr + " SHRINCS / " + sch + " Schnorr keys"];

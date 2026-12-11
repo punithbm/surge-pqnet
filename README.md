@@ -23,6 +23,12 @@ no key path, so there is no internal key and no NUMS point.
 The Schnorr keys stand in for the cb-mpc Lin24 quorum keys: both sign the
 same BIP342 message, so the on-chain result is identical.
 
+The playground (`pq/playground.py`) makes vaults with one user SHRINCS key, as
+Surge vaults are today: `<key> CHECKSHRINCSVERIFY` in the repay leaves and
+`<key> CHECKSHRINCS` after the timelock in exit. Its Schnorr leaves use the demo
+TSN's cb-mpc key and are signed by that cluster (`deploy/tsn`). Playground vaults
+made before 11 Dec 2026 and the reference run below keep 2-of-3.
+
 `pq/demo.py` funds one vault per leaf, spends it, and checks that a
 2-of-4 liquidation, a 1-of-3 user repay and an early exit are refused. Vendored references are
 pinned in `vendor/*/PINNED`.
