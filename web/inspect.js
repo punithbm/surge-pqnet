@@ -171,7 +171,7 @@ function mountInspector(el, vault, opts = {}) {
       <p>A P2MR output is <code>OP_2 &lt;32-byte root&gt;</code> and nothing else. There is no internal key and no tweak, so there is no key path and no curve point on chain for a quantum computer to work on. The only way to spend is to reveal one leaf and prove it is under this root.</p>
       <table class="kv">${opts.address ? `<tr><td>Address</td><td class="mono"><a href="/#/address/${pqEsc(opts.address)}">${pqEsc(opts.address)}</a></td></tr>` : ""}
       <tr><td>scriptPubKey</td><td class="mono">${vault.spk}</td></tr>
-      <tr><td>Rebuilt here</td><td>${verified === null ? "from the five scripts below" : verified ? `<span class="ok">matches the output on chain</span> (all ${PQ_ORDER.length} scripts hashed in your browser)` : `<span class="bad">does not match the chain</span>`}</td></tr></table>`;
+      <tr><td>Rebuilt here</td><td>${verified === null ? "from the five scripts below" : verified ? `<span class="ok">Verified.</span> Your browser hashed these ${PQ_ORDER.length} scripts into one root, and it equals the vault address on chain. So these ${PQ_ORDER.length} scripts are the only ways to spend this vault.` : `<span class="bad">does not match the chain</span>`}</td></tr></table>`;
     if (!leaf) {
       const kids = {loan: ["repay", "liq"], repay: ["repay_mpc", "repay_pq"], liq: ["liq_mpc", "liq_pq"]}[k];
       return `<p class="insp-cat">Branch</p><h3>${label[k]}</h3><p>An inner node: the hash of its two children, smaller first (TapBranch). A spend through either side shows this node only as a hash.</p>

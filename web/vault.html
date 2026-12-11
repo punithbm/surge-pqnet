@@ -13,6 +13,7 @@
   .choice.tried:disabled, .choice.picked:disabled { opacity: 1 }
   .choice.picked { border-color: var(--orange); background: var(--cream-light) }
   .choice b { display: block; margin-bottom: 4px }
+  .steps { font-size: 14px; line-height: 1.7 } .steps .ok { display: inline-block; width: 20px }
   .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--cream); border-top-color: var(--orange); border-radius: 50%; animation: s 0.8s linear infinite; vertical-align: -2px; margin-right: 6px }
   @keyframes s { to { transform: rotate(360deg) } }
   .step h2 .tick { color: var(--ok); margin-left: 6px; font-size: 15px }
@@ -85,7 +86,12 @@ async function wait(job, out, label) {
     const j = await (await fetch("/pg/job/" + job.id)).json();
     if (j.state === "done") return j.result;
     if (j.state === "error") throw new Error(j.error);
-    out.innerHTML = `<span class="spin"></span><span class="muted">${label}… ${Math.round((Date.now() - t0) / 1000)} s${j.state === "queued" ? " (waiting for another visitor's step)" : ""}</span>`;
+    const steps = j.steps || [], secs = Math.round((Date.now() - t0) / 1000);
+    out.innerHTML = j.state === "queued" || !steps.length
+      ? `<span class="spin"></span><span class="muted">${label}… ${secs} s${j.state === "queued" ? " (waiting for another visitor's step)" : ""}</span>`
+      : `<div class="steps">${steps.map((s, i) => i < steps.length - 1
+          ? `<div class="muted"><span class="ok">✓</span> ${esc(s)}</div>`
+          : `<div><span class="spin"></span>${esc(s)}</div>`).join("")}<div class="muted" style="margin-top:4px">${secs} s</div></div>`;
     await new Promise(r => setTimeout(r, 1000));
   }
 }

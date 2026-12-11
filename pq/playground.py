@@ -82,13 +82,15 @@ def sig_len(v, n, stateless):
     return shr.SHRINCS_SL_SIGNATURE_SIZE if stateless or c >= DEPTH else 548 + 16 * c + 4
 def sh_sign(v, n, msg, stateless):
     k = v["keys"][n]
-    if stateless: return shr.shrincs_sign(msg, CTX, bytes.fromhex(k["sk"]), None, None)
+    if stateless: step(f"Stateless SHRINCS signature with the {ROLE.get(n, n)} (5,777 bytes)"); return shr.shrincs_sign(msg, CTX, bytes.fromhex(k["sk"]), None, None)
+    step(f"SHRINCS signature with the {ROLE.get(n, n)} (leaf {k['ctr'] + 1} of its counter)")
     c = k["ctr"]; k["ctr"] = c + 1; vsave(v)                  # counter saved before signing
     return shr.shrincs_sign(msg, CTX, bytes.fromhex(k["sk"]), c, None)
 
 def tsn_sign(v, leaf, tx, msg):
     """Asks the demo cb-mpc cluster for the Schnorr signature. Every party re-checks the
     request against the pqnet chain before it signs."""
+    step("TSN: each cb-mpc party rebuilds the vault and checks the coin on chain, then 3 of 4 sign a Schnorr share")
     f = v["funding"]; L, root, paths, vspk = vtree(v)
     sid = "pqnet-" + v["id"] + "-" + secrets.token_hex(6)
     body = {"keyid": v["tsn"]["keyid"], "sessionid": sid, "message": msg.hex(), "validation_type": "pqnet_p2mr_spend",
@@ -150,11 +152,15 @@ def job_open(ip):
     if TSN_ON: v["tsn"] = {"keyid": TSN["keyid"], "pub": TSN["pub"]}
     else: v["tsn_repay"], v["tsn_liq"] = secrets.randbelow(N - 1) + 1, secrets.randbelow(N - 1) + 1
     t = time.time()
+    step(f"Making {len(NEW_USERS + RP + LP)} SHRINCS key pairs: 1 for you, 4 + 4 for the TSN's post-quantum leaves")
     for n in NEW_USERS + RP + LP:
         sk, pk = shr.shrincs_keygen(secrets.token_bytes(48), bytes([shr.FXMSS_SHAPE_UNBALANCED, DEPTH]))
         v["keys"][n] = {"sk": sk.hex(), "pk": pk.hex(), "ctr": 0}
     v["keygen_seconds"] = round(time.time() - t, 1)
+    if TSN_ON: step("Taking the TSN's Schnorr key from the cb-mpc cluster (one key, held as shares by 4 parties)")
+    step("Hashing the 5 leaf scripts into a Merkle root: that root is the P2MR address")
     L, root, paths, vspk = vtree(v); v["address"] = p2mr_address(root)
+    step("Sending 1 tBTC from the faucet to the vault address")
     req = urllib.request.Request(FAUCET, json.dumps({"address": v["address"]}).encode(),
                                  {"Content-Type": "application/json", "X-Forwarded-For": ip})
     try:
@@ -171,7 +177,9 @@ def job_spend(vid, leaf, stateless):
         if leaf == "exit":
             age = confirmations(v["funding"]["txid"])
             if age < CSV_BLOCKS: raise RuntimeError(f"exit opens after {CSV_BLOCKS} blocks; {CSV_BLOCKS - age} to go (about {(CSV_BLOCKS - age) * 30} s)")
+        step(f"Building the spend through the {leaf} leaf: reveal its script and the Merkle path to the root")
         tx, info = build(v, leaf, addr_to_spk(faucet_address()), stateless)
+        step("Broadcasting to the pqnet node, which checks every signature")
         info["txid"] = es.broadcast(tx.ser().hex()); info["leaf"] = leaf; info["stateless"] = stateless
         v = vload(vid); v["spend"] = info; vsave(v)
         return info
@@ -187,7 +195,9 @@ def job_cheat(vid, case):
         v = vload(vid)
         if v["spend"]: raise RuntimeError("this vault is already closed")
         leaf, override, label = CHEATS[case]
+        step(f"Signing the cheat for real: {label}")
         tx, info = build(v, leaf, addr_to_spk(faucet_address()), False, override)
+        step("Asking the node whether it would accept it (testmempoolaccept, nothing broadcast)")
         r = subprocess.run(CLI + ["testmempoolaccept", json.dumps([tx.ser().hex()])], capture_output=True, text=True, timeout=60)
         res = json.loads(r.stdout)[0] if r.returncode == 0 else {"allowed": False, "reject-reason": r.stderr.strip()[:200]}
         if case == "exit_early" and confirmations(v["funding"]["txid"]) >= CSV_BLOCKS:
@@ -210,10 +220,17 @@ def public(v):
             "spend": v["spend"], "cheats": v["cheats"],
             "signer": "cb-mpc, 3 of 4 parties" if v.get("tsn") else "local stand-in key"}
 
+CUR = {"job": None}   # one worker thread, so one running job at a time
+def step(msg):
+    """Shown on the page as the next line of the job's checklist."""
+    j = jobs.get(CUR["job"])
+    if j is not None: j["steps"].append(msg)
+ROLE = {"u0": "user key", "u1": "user key 2", "u2": "user key 3", **{f"r{i}": f"TSN repay key {i + 1}" for i in range(4)},
+        **{f"l{i}": f"TSN liquidation key {i + 1}" for i in range(4)}}
 def worker():
     while True:
         jid, fn, args, vid = work.get()
-        jobs[jid]["state"] = "running"
+        jobs[jid]["state"] = "running"; CUR["job"] = jid
         try: jobs[jid].update(state="done", result=fn(*args))
         except Exception as e: jobs[jid].update(state="error", error=str(e)[:300])
         jobs[jid]["finished"] = time.time()
@@ -226,7 +243,7 @@ def submit(fn, *args, vid=None):
         for k in [k for k, j in jobs.items() if now - j.get("finished", now) > 3600]: del jobs[k]
         if work.qsize() >= MAX_QUEUE or (vid and vid in busy): return None
         if vid: busy.add(vid)
-        jid = secrets.token_hex(8); jobs[jid] = {"id": jid, "state": "queued", "queued_ahead": work.qsize()}
+        jid = secrets.token_hex(8); jobs[jid] = {"id": jid, "state": "queued", "queued_ahead": work.qsize(), "steps": []}
         work.put((jid, fn, args, vid)); return jobs[jid]
 def accepted(handler, job):
     if job is None: return handler.reply(429, {"error": "busy: this vault already has a step running, or the queue is full"})
