@@ -55,7 +55,7 @@ pinned in `vendor/*/PINNED`.
 
 ## The chain
 
-Custom signet, 30 s blocks, every block signed by one ECDSA key (`pq/miner.py`).
+Custom signet, 1 minute blocks, every block signed by one ECDSA key (`pq/miner.py`).
 P2MR and OP_CHECKSHRINCS are active from height 1.
 
 Challenge (BIP325, 1-of-1 bare multisig):
@@ -71,7 +71,7 @@ git clone -b surge/pqnet-signet https://github.com/punithbm/rbitcoin && cd rbitc
 cargo build --release -p rbitcoin-node -p rbitcoin-cli
 ./target/release/rbitcoin-node --datadir ./pqnet --network signet \
   --signet-challenge 512103170d73fe2651fb28ca52cb8251c979da3e72cd7afce3993c36474159a8e8ac1451ae \
-  --signet-block-time 30 --no-seeds --connect 3.7.91.89:38333 --rpc
+  --signet-block-time 60 --no-seeds --connect 3.7.91.89:38333 --rpc
 ```
 
 `web/index.html` is the explorer: a static page over the node's Esplora API.
@@ -83,7 +83,7 @@ cargo build --release -p rbitcoin-node -p rbitcoin-cli
 ```bash
 git clone https://github.com/punithbm/surge-pqnet && cd surge-pqnet
 python3 -I pq/wallet.py init          # keys in ~/.pqnet-wallet.json
-python3 -I pq/wallet.py faucet        # 0.01 tBTC, confirms in about 30 s
+python3 -I pq/wallet.py faucet        # 0.01 tBTC, confirms in about a minute
 python3 -I pq/wallet.py balance
 python3 -I pq/wallet.py send <tb1 address> 0.1               # SHRINCS leaf
 python3 -I pq/wallet.py send <tb1 address> 0.1 --schnorr     # Schnorr leaf

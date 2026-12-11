@@ -5,7 +5,7 @@
 
 The challenge is Core's default shape, 1-of-1 bare multisig `51 21<pk> 51 ae`,
 so only the holder of KEYFILE can extend the chain. Env: RB_CLI, RB_DATADIR,
-BLOCK_TIME (seconds, default 30).
+BLOCK_TIME (seconds, default 60).
 """
 import hashlib, hmac, json, os, secrets, struct, sys, time
 sys.path.insert(0, os.path.dirname(__file__))
@@ -109,7 +109,7 @@ def main():
     payout = bytes.fromhex(sys.argv[3])
     challenge = bytes.fromhex("5121" + pubkey33(sk).hex() + "51ae")
     cli = Cli(os.environ.get("RB_CLI", "rbitcoin-cli"), os.environ["RB_DATADIR"])
-    spacing = int(os.environ.get("BLOCK_TIME", "30"))
+    spacing = int(os.environ.get("BLOCK_TIME", "60"))
     catch_up = int(os.environ.get("CATCH_UP", "0"))   # mine this many blocks back to back first
     while True:
         tip = cli("getblock", cli("getbestblockhash"), "1")

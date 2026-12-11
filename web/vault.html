@@ -66,7 +66,7 @@ const LEAF = {
   repay_pq:  {title: "Repay, post-quantum", kind: "pq", short: "user + TSN, 3 of 4 SHRINCS", text: "Same, but the signer network answers with three of four SHRINCS signatures."},
   liq_mpc:   {title: "Liquidate", kind: "mpc", short: "TSN key", text: "The loan went under. The signer network alone sweeps the vault with its cb-mpc key."},
   liq_pq:    {title: "Liquidate, post-quantum", kind: "pq", short: "TSN, 3 of 4 SHRINCS", text: "Same sweep, signed by three of four signer parties with SHRINCS."},
-  exit:      {title: "User exit", kind: "pq", short: "user, after 10 blocks", text: "The signer network is gone. After the timelock the user takes the BTC back alone."},
+  exit:      {title: "User exit", kind: "pq", short: "user, after 10 blocks (about 10 min)", text: "The signer network is gone. After the timelock the user takes the BTC back alone."},
 };
 const CHEAT = {
   repay_one_user:  {title: "Repay with one user key", text: "The rule is 2 of 3."},

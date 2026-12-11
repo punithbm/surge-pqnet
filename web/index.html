@@ -75,7 +75,7 @@ async function home() {
     <div class="row"><a class="btn primary" href="/vault.html">Open a vault</a><a class="btn" href="#/faucet">Get test coins</a></div>
     <div class="stats">
       <div class="stat"><b>${Number(height).toLocaleString()}</b><span>blocks</span></div>
-      <div class="stat"><b>30 s</b><span>block time</span></div>
+      <div class="stat"><b>1 min</b><span>block time</span></div>
       <div class="stat"><span>last block</span><b>${ago(last.timestamp)}</b></div>
       <div class="stat"><b>5</b><span>leaves per vault</span></div>
     </div></section>`;
@@ -274,7 +274,7 @@ async function faucet(e) {
   try {
     const r = await fetch("/faucet", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({address: document.getElementById("fa").value.trim()})});
     const d = await r.json();
-    out.innerHTML = d.txid ? `<span class="ok">Sent ${d.amount_tbtc} tBTC</span> in <a href="#/tx/${d.txid}">${d.txid}</a>. Confirms in about 30 s.` : `<span class="bad">${esc(d.error)}</span>`;
+    out.innerHTML = d.txid ? `<span class="ok">Sent ${d.amount_tbtc} tBTC</span> in <a href="#/tx/${d.txid}">${d.txid}</a>. Confirms in about a minute.` : `<span class="bad">${esc(d.error)}</span>`;
   } catch (err) { out.innerHTML = `<span class="bad">${esc(err.message)}</span>`; }
 }
 async function route() {

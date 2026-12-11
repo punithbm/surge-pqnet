@@ -5,7 +5,7 @@ Requires=pqnet-node.service
 [Service]
 User=pqnet
 WorkingDirectory=/home/pqnet/surge-pqnet
-Environment=RB_CLI=/home/pqnet/rbitcoin/target/release/rbitcoin-cli RB_DATADIR=/home/pqnet/pqnet-pub BLOCK_TIME=30
+Environment=RB_CLI=/home/pqnet/rbitcoin/target/release/rbitcoin-cli RB_DATADIR=/home/pqnet/pqnet-pub BLOCK_TIME=60
 ExecStart=/bin/sh -c 'exec /usr/bin/python3 -I pq/miner.py run /home/pqnet/miner.key $(cat /home/pqnet/faucet-spk.hex)'
 Restart=always
 RestartSec=10
