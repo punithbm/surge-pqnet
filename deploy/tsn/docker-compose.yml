@@ -15,7 +15,8 @@ services:
       - tsn0-data:/app/data
     extra_hosts: ["esplora.pqnet.internal:host-gateway"]
     # Trust the demo CA for the Esplora cert, on top of the system roots (Go reads SSL_CERT_DIR).
-    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust"]
+    # Local share wrapping key, explicitly allowed: demo shares that guard test coins only.
+    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust", "SIGNER_ALLOW_LOCAL_KMS=1"]
     command: ["-index=0", "-config=/app/config.json"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -34,7 +35,8 @@ services:
       - tsn1-data:/app/data
     extra_hosts: ["esplora.pqnet.internal:host-gateway"]
     # Trust the demo CA for the Esplora cert, on top of the system roots (Go reads SSL_CERT_DIR).
-    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust"]
+    # Local share wrapping key, explicitly allowed: demo shares that guard test coins only.
+    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust", "SIGNER_ALLOW_LOCAL_KMS=1"]
     command: ["-index=1", "-config=/app/config.json"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -53,7 +55,8 @@ services:
       - tsn2-data:/app/data
     extra_hosts: ["esplora.pqnet.internal:host-gateway"]
     # Trust the demo CA for the Esplora cert, on top of the system roots (Go reads SSL_CERT_DIR).
-    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust"]
+    # Local share wrapping key, explicitly allowed: demo shares that guard test coins only.
+    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust", "SIGNER_ALLOW_LOCAL_KMS=1"]
     command: ["-index=2", "-config=/app/config.json"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -72,7 +75,8 @@ services:
       - tsn3-data:/app/data
     extra_hosts: ["esplora.pqnet.internal:host-gateway"]
     # Trust the demo CA for the Esplora cert, on top of the system roots (Go reads SSL_CERT_DIR).
-    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust"]
+    # Local share wrapping key, explicitly allowed: demo shares that guard test coins only.
+    environment: ["SSL_CERT_DIR=/etc/ssl/certs:/app/trust", "SIGNER_ALLOW_LOCAL_KMS=1"]
     command: ["-index=3", "-config=/app/config.json"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
