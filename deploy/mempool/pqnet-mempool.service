@@ -5,7 +5,8 @@ Requires=docker.service
 
 [Service]
 # Image pinned by digest; the tag is only for people reading this.
-Environment=IMAGE=ghcr.io/smolcars/rbitcoin-space:0.6.0@sha256:4798b3bb176a08294b53559254b522811b805892d583b028ea28b9b4527cd239
+# Built by deploy/mempool/build.sh from punithbm/rbitcoin-space 48364df (0.6.0 + P2MR tags).
+Environment=IMAGE=pqnet-rbs:48364df
 ExecStartPre=-/usr/bin/docker rm -f pqnet-mempool
 ExecStart=/usr/bin/docker run --rm --name pqnet-mempool --network host --read-only --cap-drop ALL \
   --security-opt no-new-privileges:true --env-file /etc/pqnet/mempool.env --env-file /etc/pqnet/mempool-secret.env \
