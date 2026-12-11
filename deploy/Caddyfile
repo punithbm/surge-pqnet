@@ -9,6 +9,10 @@ import /etc/caddy/tsn-*.caddy
 	request_body {
 		max_size 400KB
 	}
+	# rbitcoin.space explorer (deploy/mempool), served under its own base path.
+	handle /mempool* {
+		reverse_proxy 127.0.0.1:8085
+	}
 	handle /pg/* {
 		reverse_proxy 127.0.0.1:8091
 	}

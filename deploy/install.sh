@@ -10,6 +10,8 @@ chown -R root:root $R && chmod -R go-w $R
 echo "installing $(git -C $R rev-parse --short HEAD)"
 install -m 644 $R/deploy/pqnet-node.service $R/deploy/pqnet-miner.service $R/deploy/pqnet-faucet.service $R/deploy/pqnet-playground.service /etc/systemd/system/
 install -m 644 $R/deploy/Caddyfile /etc/caddy/Caddyfile
+install -m 644 $R/deploy/mempool/pqnet-mempool.service /etc/systemd/system/
+install -m 644 $R/deploy/mempool/mempool.env /etc/pqnet/mempool.env
 mkdir -p /srv/pqnet && install -m 644 $R/web/index.html $R/web/vault.html $R/web/style.css $R/web/nav.js $R/web/inspect.js /srv/pqnet/
 install -d -o pqnet -g pqnet -m 700 /home/pqnet/playground
 systemctl daemon-reload
