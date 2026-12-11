@@ -1,0 +1,14 @@
+{
+  "chain_id": 84532,
+  "contracts_commit": "5a32de6",
+  "deployed_block": 70181846,
+  "deployer": "0xD5Bd28231292237ce9Df708314905Dd1c5844B58",
+  "tsn_admin": "0xf3a52d17217624870daff696c0285475ac676ce7",
+  "usdc": "0xCc0e0A9EE6B195E3B70F21B453Acaddb70d22a7b",
+  "oracle": "0xE13F3Ad2A897152cCd3B60eb780A8f6A2a932114",
+  "market_provider": "0x8415C36D3702FBc36295CF67389D2B701De017B1",
+  "liquidity_pool": "0x57F47f6A5D831f93Cc17d49D483c86464fc8EE1b",
+  "position_nft": "0x0430289AFE67ddB69ca061c7412d98C59Ce0F26e",
+  "vault_manager": "0x13b4dD4A7210C311B8e7fC1a0282BC5a14d16282",
+  "auction_house": "0xA71905c5812DF195e6D6e20639b14f2Cb57ED0De"
+}
