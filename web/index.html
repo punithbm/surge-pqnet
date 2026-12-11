@@ -190,7 +190,9 @@ async function tx(id) {
   let h = `<section class="card"><span class="pill">Transaction</span> ${x.status.confirmed ? `<span class="pill ok">Confirmed</span>` : `<span class="pill or">In mempool</span>`}
     <p class="mono" style="margin:10px 0">${x.txid}</p><table class="kv">
     <tr><td>Block</td><td>${x.status.confirmed ? `<a href="#/block/${x.status.block_hash}">${x.status.block_height.toLocaleString()}</a>, ${ago(x.status.block_time)}` : "not yet"}</td></tr>
-    <tr><td>Size</td><td>${vsize.toLocaleString()} vB · ${x.weight.toLocaleString()} WU</td></tr><tr><td>Fee</td><td>${x.fee.toLocaleString()} sat</td></tr></table></section>`;
+    <tr><td>Features</td><td>${txFeatures(x)}</td></tr>
+    <tr><td>Size</td><td>${vsize.toLocaleString()} vB · ${x.weight.toLocaleString()} WU</td></tr><tr><td>Fee</td><td>${x.fee.toLocaleString()} sat</td></tr>
+    <tr><td>Fee rate</td><td>${(x.fee / vsize).toFixed(2)} sat/vB</td></tr></table></section>${flowCard(x)}`;
   x.vin.forEach((v, i) => {
     if (v.is_coinbase) { h += `<section class="card"><h2>Input ${i}</h2><p class="muted" style="margin:0">Coinbase: new coins for the block.</p></section>`; return; }
     h += `<section class="card"><h2>Input ${i}</h2><table class="kv"><tr><td>Spends</td><td class="mono"><a href="#/tx/${v.txid}">${short(v.txid)}</a>:${v.vout}</td></tr>
@@ -217,6 +219,46 @@ async function tx(id) {
   h += `<section class="card"><h2>Outputs</h2><table><tr><th>#</th><th>Address</th><th class="r">tBTC</th></tr>` +
     x.vout.map((o, i) => `<tr><td>${i}</td><td class="mono">${o.scriptpubkey_address ? `<a href="#/address/${o.scriptpubkey_address}">${o.scriptpubkey_address}</a>` : esc(o.scriptpubkey_asm || o.scriptpubkey)}</td><td class="r">${btc(o.value)}</td></tr>`).join("") + `</table></section>`;
   app.innerHTML = card + h;
+}
+// Badges like mempool.space: Taproot struck through when nothing here uses it.
+function txFeatures(x) {
+  const ins = x.vin.filter(v => !v.is_coinbase), spks = ins.map(v => v.prevout ? v.prevout.scriptpubkey : "").concat(x.vout.map(o => o.scriptpubkey));
+  const taproot = spks.some(k => k.startsWith("5120")), p2mr = spks.some(k => k.startsWith("5220"));
+  const pqc = ins.some(v => (v.witness || []).some(it => it.length / 2 >= 400 && it.length / 2 <= 8000 && !/^c1/.test(it) && !/^[0-9a-f]{0,4}d[234]/.test(it.slice(-4))));
+  const segwit = ins.some(v => (v.witness || []).length), rbf = ins.some(v => v.sequence < 0xfffffffe);
+  const b = (on, t, hint) => `<span class="pill ${on ? "ok" : "bad"}" style="${on ? "" : "text-decoration:line-through"}" title="${hint}">${t}</span> `;
+  return b(taproot, "Taproot", taproot ? "spends or creates a Taproot output" : "no Taproot: no curve point in any output") +
+    (p2mr ? b(true, "P2MR", "pay to Merkle root, BIP 360 draft") : "") +
+    (pqc ? b(true, "PQC", "carries a SHRINCS post-quantum signature") : "") +
+    (segwit ? b(true, "SegWit", "witness data") : "") + (rbf ? b(true, "RBF", "replaceable before it confirms") : "");
+}
+// Inputs on the left, outputs and fee on the right, band widths by value.
+function flowCard(x) {
+  const ins = x.vin.map(v => ({v: v.is_coinbase ? x.vout.reduce((n, o) => n + o.value, 0) : (v.prevout ? v.prevout.value : 0),
+    t: v.is_coinbase ? "Coinbase" : (v.prevout && v.prevout.scriptpubkey_address ? short(v.prevout.scriptpubkey_address) : "input"), pq: v.prevout && v.prevout.scriptpubkey.startsWith("5220")}));
+  const outs = x.vout.map(o => ({v: o.value, t: o.scriptpubkey_address ? short(o.scriptpubkey_address) : "data", pq: o.scriptpubkey.startsWith("5220")}));
+  if (x.fee) outs.push({v: x.fee, t: "fee", fee: true});
+  const total = Math.max(1, ins.reduce((n, a) => n + a.v, 0)), W = 760, H = 220, pad = 8, band = H - 40;
+  const lay = (arr) => { const gap = arr.length > 1 ? 10 : 0, avail = band - gap * (arr.length - 1); let y = 20;
+    return arr.map(a => { const h = Math.max(3, avail * a.v / total), r = {...a, y, h}; y += h + gap; return r; }); };
+  const L = lay(ins), R = lay(outs), x0 = 150, x1 = W - 150;
+  const flat = L.flatMap(a => [a]);
+  // walk inputs and outputs together so each output band starts where the previous one ended on the left
+  let li = 0, lOff = 0, paths = "";
+  for (const o of R) {
+    let need = o.v;
+    while (need > 0 && li < L.length) {
+      const a = L[li], take = Math.min(need, a.v - lOff), hL = a.h * take / Math.max(1, a.v), hR = o.h * take / Math.max(1, o.v);
+      const yL = a.y + a.h * lOff / Math.max(1, a.v), yR = o.y + o.h * (o.v - need) / Math.max(1, o.v), m = (x0 + x1) / 2;
+      const col = o.fee ? "#c9c3bb" : o.pq ? "#f47a20" : "#8aa4c8";
+      paths += `<path d="M${x0},${yL} C${m},${yL} ${m},${yR} ${x1},${yR} L${x1},${yR + hR} C${m},${yR + hR} ${m},${yL + hL} ${x0},${yL + hL} Z" fill="${col}" fill-opacity="0.55"/>`;
+      need -= take; lOff += take; if (lOff >= a.v) { li++; lOff = 0; }
+    }
+  }
+  const lab = (a, xx, anchor) => `<text x="${xx}" y="${a.y + a.h / 2 + 4}" text-anchor="${anchor}" font-size="11" fill="#555">${esc(a.t)} · ${btc(a.v)}</text>`;
+  const bar = (a, xx) => `<rect x="${xx}" y="${a.y}" width="${pad}" height="${a.h}" rx="2" fill="${a.fee ? "#b5aea5" : a.pq ? "#f47a20" : "#5b7fb0"}"/>`;
+  return `<section class="card"><h2>Flow</h2><p class="muted">Where the coins went. Orange is a P2MR vault output, grey is the fee.</p>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto">${paths}${L.map(a => bar(a, x0 - pad) + lab(a, x0 - pad - 6, "end")).join("")}${R.map(a => bar(a, x1) + lab(a, x1 + pad + 6, "start")).join("")}</svg></section>`;
 }
 async function address(a) {
   const [info, txs] = await Promise.all([j("/address/" + a), j("/address/" + a + "/txs")]);
