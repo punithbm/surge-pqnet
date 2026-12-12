@@ -1,4 +1,4 @@
-"""surge-pqnet vault playground: open a V2-shaped P2MR vault and end it like a loan.
+"""surge-pqnet vault playground: open a V2-shaped P2MR vault and end it like a credit line.
 
   POST /pg/vault                      open a vault (fresh keys, 0.01 tBTC from the faucet)  -> job
   GET  /pg/vault/<id>                 vault state
@@ -70,8 +70,8 @@ def leaves(v):
 ORDER = ["repay_mpc", "repay_pq", "liq_mpc", "liq_pq", "exit"]
 def who(v):
     u = "user key" if len(users(v)) == 1 else "2 of 3 user keys"
-    return {"repay_mpc": f"{u} + TSN key (cb-mpc today)", "repay_pq": f"{u} + TSN (3 of 4 SHRINCS keys)",
-            "liq_mpc": "TSN key alone (cb-mpc today)", "liq_pq": "TSN (3 of 4 SHRINCS keys)", "exit": f"{u} after {CSV_BLOCKS} blocks"}
+    return {"repay_mpc": f"{u} + TSN key (cb-mpc today)", "repay_pq": f"{u} + TSN SHRINCS keys",
+            "liq_mpc": "TSN key alone (cb-mpc today)", "liq_pq": "TSN SHRINCS keys", "exit": f"{u} after {CSV_BLOCKS} blocks"}
 def vtree(v):
     L = leaves(v); root, paths = build_tree([L[n] for n in ORDER])
     return L, root, {n: paths[i] for i, n in enumerate(ORDER)}, p2mr_spk(root)
@@ -90,7 +90,7 @@ def sh_sign(v, n, msg, stateless):
 def tsn_sign(v, leaf, tx, msg):
     """Asks the demo cb-mpc cluster for the Schnorr signature. Every party re-checks the
     request against the pqnet chain before it signs."""
-    step("TSN: each cb-mpc party rebuilds the vault and checks the coin on chain, then 3 of 4 sign a Schnorr share")
+    step("TSN: each cb-mpc party rebuilds the vault and checks the coin on chain, then they sign together")
     f = v["funding"]; L, root, paths, vspk = vtree(v)
     sid = "pqnet-" + v["id"] + "-" + secrets.token_hex(6)
     body = {"keyid": v["tsn"]["keyid"], "sessionid": sid, "message": msg.hex(), "validation_type": "pqnet_p2mr_spend",
@@ -152,12 +152,12 @@ def job_open(ip):
     if TSN_ON: v["tsn"] = {"keyid": TSN["keyid"], "pub": TSN["pub"]}
     else: v["tsn_repay"], v["tsn_liq"] = secrets.randbelow(N - 1) + 1, secrets.randbelow(N - 1) + 1
     t = time.time()
-    step(f"Making {len(NEW_USERS + RP + LP)} SHRINCS key pairs: 1 for you, 4 + 4 for the TSN's post-quantum leaves")
+    step(f"Making {len(NEW_USERS + RP + LP)} SHRINCS key pairs: yours and the TSN's for the post-quantum leaves")
     for n in NEW_USERS + RP + LP:
         sk, pk = shr.shrincs_keygen(secrets.token_bytes(48), bytes([shr.FXMSS_SHAPE_UNBALANCED, DEPTH]))
         v["keys"][n] = {"sk": sk.hex(), "pk": pk.hex(), "ctr": 0}
     v["keygen_seconds"] = round(time.time() - t, 1)
-    if TSN_ON: step("Taking the TSN's Schnorr key from the cb-mpc cluster (one key, held as shares by 4 parties)")
+    if TSN_ON: step("Taking the TSN's Schnorr key from the cb-mpc cluster (one key, held as shares)")
     step("Hashing the 5 leaf scripts into a Merkle root: that root is the P2MR address")
     L, root, paths, vspk = vtree(v); v["address"] = p2mr_address(root)
     step("Sending 0.01 tBTC from the faucet to the vault address")
@@ -176,7 +176,7 @@ def job_spend(vid, leaf, stateless):
         if v["spend"]: raise RuntimeError("this vault is already closed")
         if leaf == "exit":
             age = confirmations(v["funding"]["txid"])
-            if age < CSV_BLOCKS: raise RuntimeError(f"exit opens after {CSV_BLOCKS} blocks; {CSV_BLOCKS - age} to go (about {(CSV_BLOCKS - age) * 30} s)")
+            if age < CSV_BLOCKS: raise RuntimeError(f"exit opens after {CSV_BLOCKS} blocks; {CSV_BLOCKS - age} to go (about {CSV_BLOCKS - age} min)")
         step(f"Building the spend through the {leaf} leaf: reveal its script and the Merkle path to the root")
         tx, info = build(v, leaf, addr_to_spk(faucet_address()), stateless)
         step("Broadcasting to the pqnet node, which checks every signature")
@@ -186,7 +186,7 @@ def job_spend(vid, leaf, stateless):
 
 CHEATS = {"repay_one_user": ("repay_mpc", {"u0"}, "repay signed by only 1 of the 3 user keys"),
           "repay_no_user": ("repay_mpc", set(), "repay without the user's key"),
-          "liq_two_parties": ("liq_pq", {"l0", "l1"}, "liquidation signed by only 2 of the 4 signer parties"),
+          "liq_two_parties": ("liq_pq", {"l0", "l1"}, "liquidation signed by too few signers"),
           "exit_early": ("exit", None, f"exit before the {CSV_BLOCKS}-block timelock")}
 def cheats_for(v):
     return [c for c in CHEATS if c != ("repay_one_user" if len(users(v)) == 1 else "repay_no_user")]
@@ -218,7 +218,7 @@ def public(v):
             "leaves": [{"name": n, "who": who(v)[n], "script_bytes": len(L[n]), "script": L[n].hex()} for n in ORDER],
             "confirmations": confirmations(v["funding"]["txid"]), "csv_blocks": CSV_BLOCKS,
             "spend": v["spend"], "cheats": v["cheats"],
-            "signer": "cb-mpc, 3 of 4 parties" if v.get("tsn") else "local stand-in key"}
+            "signer": "cb-mpc" if v.get("tsn") else "local stand-in key"}
 
 CUR = {"job": None}   # one worker thread, so one running job at a time
 def step(msg):

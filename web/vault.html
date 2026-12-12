@@ -23,22 +23,22 @@
 <main>
   <section class="card hero">
     <span class="pill or">Vault playground</span>
-    <h1 style="margin-top:12px">Open a vault. Close it like a loan.</h1>
-    <p>Every Surge loan locks BTC in its own vault. Each step below is a real transaction checked by the node.
+    <h1 style="margin-top:12px">Open a vault. Close it like a credit line.</h1>
+    <p>Every Surge credit line locks BTC in its own vault. Each step below is a real transaction checked by the node.
     Keys are made fresh per vault and held by this server for the demo.</p>
   </section>
 
   <section class="card step" id="s1">
     <h2>1. Open a vault<span class="tick" id="t1"></span></h2>
-    <p class="muted">Makes fresh SHRINCS keys (1 for the user, 8 for the TSN's post-quantum leaves), takes the TSN's Schnorr key from the demo cb-mpc cluster, builds the vault and funds it with 0.01 tBTC. About 10 s.</p>
+    <p class="muted">Makes fresh SHRINCS keys (for the user and for the TSN's post-quantum leaves), takes the TSN's Schnorr key from the demo cb-mpc cluster, builds the vault and funds it with 0.01 tBTC. About 10 s.</p>
     <button class="btn primary" id="open" onclick="openVault()">Open a vault</button>
     <div id="st1" style="margin-top:12px"></div>
   </section>
   <section class="card" id="anatomy" style="display:none"></section>
 
   <section class="card step off" id="s3">
-    <h2>2. Close the loan<span class="tick" id="t3"></span></h2>
-    <p class="muted">Pick how this loan ends. A vault closes once.</p>
+    <h2>2. Close the credit line<span class="tick" id="t3"></span></h2>
+    <p class="muted">Pick how this credit line ends. A vault closes once.</p>
     <label style="font-size:14px;display:block;margin:0 0 12px"><input type="checkbox" id="stateless"> Stateless SHRINCS signatures:
       5,777 bytes each and about 6 s to sign, with no counter to keep. Default is stateful: 548 bytes and up.</label>
     <div class="grid" id="leaves"></div>
@@ -63,15 +63,15 @@ const ONE = () => !V || V.users === 1;
 const LEAF = {
   get repay_mpc() { return {title: "Repay", kind: "mpc", short: ONE() ? "user + TSN" : "2 of 3 user + TSN",
     text: ONE() ? "The borrower repaid. The user's key and the signer network's cb-mpc key sign." : "The borrower repaid. Two of the user's three keys and the signer network's cb-mpc key sign."}; },
-  repay_pq:  {title: "Repay, post-quantum", kind: "pq", short: "user + TSN, 3 of 4 SHRINCS", text: "Same, but the signer network answers with three of four SHRINCS signatures."},
-  liq_mpc:   {title: "Liquidate", kind: "mpc", short: "TSN key", text: "The loan went under. The signer network alone sweeps the vault with its cb-mpc key."},
-  liq_pq:    {title: "Liquidate, post-quantum", kind: "pq", short: "TSN, 3 of 4 SHRINCS", text: "Same sweep, signed by three of four signer parties with SHRINCS."},
+  repay_pq:  {title: "Repay, post-quantum", kind: "pq", short: "user + TSN, SHRINCS", text: "Same, but the signer network signs with SHRINCS too."},
+  liq_mpc:   {title: "Liquidate", kind: "mpc", short: "TSN key", text: "The credit line went underwater. The signer network alone sweeps the vault with its cb-mpc key."},
+  liq_pq:    {title: "Liquidate, post-quantum", kind: "pq", short: "TSN, SHRINCS", text: "Same sweep, signed by the signer network with SHRINCS."},
   exit:      {title: "User exit", kind: "pq", short: "user, after 10 blocks (about 10 min)", text: "The signer network is gone. After the timelock the user takes the BTC back alone."},
 };
 const CHEAT = {
   repay_one_user:  {title: "Repay with one user key", text: "The rule is 2 of 3."},
   repay_no_user:   {title: "Repay without the user", text: "The TSN alone cannot repay: the user's key must sign."},
-  liq_two_parties: {title: "Liquidate with two TSN keys", text: "The rule is 3 of 4."},
+  liq_two_parties: {title: "Liquidate with too few TSN keys", text: "The script counts the signatures."},
   exit_early:      {title: "Exit before the timelock", text: "The rule is 10 blocks."},
 };
 let V = null;
@@ -134,9 +134,9 @@ function render() {
   }).join("");
   if (V.spend) {
     const s = V.spend, m = LEAF[s.leaf];
-    $("st3").innerHTML = `<div class="note"><b class="ok">Loan closed: ${m.title}</b> in ${txl(s.txid)}
+    $("st3").innerHTML = `<div class="note"><b class="ok">Credit line closed: ${m.title}</b> in ${txl(s.txid)}
       <table style="margin-top:8px"><tr><td>Transaction size</td><td class="r">${s.vsize.toLocaleString()} vB</td></tr>
-      <tr><td>Signatures</td><td class="r">${s.signatures.map(n => n ? n.toLocaleString() + " B" : "empty").join(" · ")}</td></tr>
+      <tr><td>Signature size</td><td class="r">${[...new Set(s.signatures.filter(Boolean))].map(n => n.toLocaleString() + " B").join(" · ")}</td></tr>
       ${(s.leaf === "repay_mpc" || s.leaf === "liq_mpc") && V.signer ? `<tr><td>TSN signature from</td><td class="r">${esc(V.signer)}</td></tr>` : ""}
       <tr><td>Fee at 2 sat/vB</td><td class="r">${s.fee_sat.toLocaleString()} sat</td></tr><tr><td>Signing time</td><td class="r">${s.sign_seconds} s</td></tr></table></div>
       <div class="row" style="margin-top:12px"><a class="btn dark" href="${RBS}/tx/${s.txid}">See it in the explorer</a><a class="btn" href="/#/tx/${s.txid}">Spend proof</a><button class="btn primary" onclick="location.href='/vault.html'">Open another vault</button></div>`;

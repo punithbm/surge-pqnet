@@ -46,9 +46,9 @@ function leafInfo(script) {
   const U = n => n === 1 ? "User SHRINCS key" : "2 of 3 user SHRINCS keys";
   if (ops.includes("CHECKSEQUENCEVERIFY")) return ["exit", "User exit after the timelock", U(shr)];
   if ((shr === 1 || shr === 3) && sch === 1) return ["repay_mpc", "Repay", U(shr) + " + TSN Schnorr key"];
-  if (shr === 5 || shr === 7) return ["repay_pq", "Repay, post-quantum", U(shr - 4) + " + TSN (3 of 4 SHRINCS keys)"];
+  if (shr === 5 || shr === 7) return ["repay_pq", "Repay, post-quantum", U(shr - 4) + " + TSN SHRINCS keys"];
   if (shr === 0 && sch === 1) return ["liq_mpc", "Liquidation", "TSN Schnorr key (cb-mpc)"];
-  if (shr === 4) return ["liq_pq", "Liquidation, post-quantum", "TSN (3 of 4 SHRINCS keys)"];
+  if (shr === 4) return ["liq_pq", "Liquidation, post-quantum", "TSN SHRINCS keys"];
   return ["", "Script path", shr + " SHRINCS / " + sch + " Schnorr keys"];
 }
 function witnessLabel(hex) {
@@ -68,10 +68,10 @@ async function home() {
   const last = blocks[0];
   let h = `<section class="card hero">
     <span class="pill or">Experiment · draft BIPs</span>
-    <h1 style="margin-top:12px">A Surge loan vault,<br>post-quantum.</h1>
-    <p>One P2MR output (BIP 360 draft) per loan, with five ways to spend it. The signers can use today's threshold Schnorr key
+    <h1 style="margin-top:12px">A Surge vault,<br>post-quantum.</h1>
+    <p>One P2MR output (BIP 360 draft) per credit line, with five ways to spend it. The signers can use today's threshold Schnorr key
     or SHRINCS hash-based keys (draft). A real node checks every block and spend. In the playground, Repay and Liquidate are
-    co-signed live by a 4-party cb-mpc signer cluster, and every party re-checks the vault on chain before it signs.</p>
+    co-signed live by a cb-mpc signer cluster, and every signer re-checks the vault on chain before it signs.</p>
     <div class="row"><a class="btn primary" href="/vault.html">Open a vault</a><a class="btn" href="#/faucet">Get test coins</a></div>
     <div class="stats">
       <div class="stat"><b>${Number(height).toLocaleString()}</b><span>blocks</span></div>
